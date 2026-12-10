@@ -2,6 +2,9 @@ package com.pocketai.pocket.ui
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -35,13 +38,17 @@ fun OnboardingScreen(onComplete: () -> Unit) {
     var isAccessibilityEnabled by remember { mutableStateOf(MyAssistantService.instance != null) }
     var isOverlayEnabled by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
 
-    // Refresh when the user returns from system settings.
-    LaunchedEffect(Unit) {
-        while (true) {
-            isAccessibilityEnabled = MyAssistantService.instance != null
-            isOverlayEnabled = Settings.canDrawOverlays(context)
-            kotlinx.coroutines.delay(1000)
+    // Refresh when the user returns from system settings (no polling loop).
+    DisposableEffect(context) {
+        val activity = context as? ComponentActivity
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isAccessibilityEnabled = MyAssistantService.instance != null
+                isOverlayEnabled = Settings.canDrawOverlays(context)
+            }
         }
+        activity?.lifecycle?.addObserver(observer)
+        onDispose { activity?.lifecycle?.removeObserver(observer) }
     }
 
     Box(

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pocket only talks to HTTPS APIs (Groq, Google Gemini, Firebase).
+     Cleartext traffic is denied everywhere, including the emulator. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

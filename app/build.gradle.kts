@@ -5,6 +5,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.google.services)
+    alias(libs.plugins.firebase.crashlytics)
 }
 
 // Fix #1: Load API keys from local.properties — never commit keys to source control
@@ -115,6 +116,7 @@ dependencies {
     // included: nothing is synced to the cloud.
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
+    implementation(libs.firebase.crashlytics)
 
     // Networking
     implementation(libs.retrofit)

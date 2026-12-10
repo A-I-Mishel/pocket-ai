@@ -54,7 +54,8 @@ Without these, `assembleRelease` still succeeds but emits an unsigned APK.
 ```
 
 The release build enables R8 and resource shrinking. Current release APK is
-about 5.6 MiB.
+about 5.8 MiB. GitHub Actions (`.github/workflows/android.yml`) runs lint,
+unit tests, connected tests, and the release bundle on every push.
 
 ## Privacy and security
 
@@ -71,6 +72,8 @@ about 5.6 MiB.
 - Chats and attachments are sent to Groq and Google Gemini to generate
   responses. Screen memory uses Google's embedding API to build a local search
   index. No data is synced to a Pocket server.
+- Crash reports go to Firebase Crashlytics (device diagnostics only; no chat
+  content or vault data). Full details: [`docs/privacy-policy.md`](docs/privacy-policy.md).
 - Signing out keeps the encrypted vault on the device. Deleting the account
   removes the Firebase account and wipes all local Pocket data, including the
   vault.
