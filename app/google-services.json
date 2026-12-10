@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "486042966816",
+    "project_id": "pocketmindai-assistant",
+    "storage_bucket": "pocketmindai-assistant.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:486042966816:android:708fe85be7a55c8e211545",
+        "android_client_info": {
+          "package_name": "com.pocketai.pocket"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBKqUDXtN0F9nOUXCYKP7HysWVZFL6D-5A"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

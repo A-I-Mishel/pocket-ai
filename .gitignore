@@ -1,0 +1,28 @@
+# Built outputs
+**/build/
+/build
+
+# Gradle / Kotlin caches
+.gradle
+.kotlin
+
+# Android Studio
+.idea/
+*.iml
+/captures
+.externalNativeBuild
+.cxx
+
+# Local machine configuration and secrets
+local.properties
+keystore.properties
+*.jks
+*.keystore
+.env
+
+# Evidence captured by tooling
+.artifacts/
+
+# OS files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Pocket AI</string>
+    <string name="accessibility_description">AI Assistant Agent for managing tasks and interacting with apps.</string>
+</resources>
