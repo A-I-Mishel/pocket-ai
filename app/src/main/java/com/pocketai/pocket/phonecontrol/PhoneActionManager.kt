@@ -138,10 +138,6 @@ class PhoneActionManager(private val context: Context) {
         return getService()?.getScreenContents() ?: "Accessibility Service not enabled."
     }
 
-    suspend fun searchTimeline(query: String): String {
-        return com.pocketai.pocket.ai.TimelineManager(context).searchTimeline(query)
-    }
-
     fun openUrl(url: String): String {
         val success = getService()?.openBrowser(url) ?: false
         return if (success) "Opening $url..." else "Failed to open browser."

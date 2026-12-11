@@ -90,12 +90,6 @@ class LocalIntelligence {
             val millis = m[1].toLong() * 60 * 1000
             "ACTION: WAIT $millis" 
         },
-        
-        // History & Memory
-        Pattern.compile("(?i)^(search |find |check )(my )?(history|memory|past|timeline) for (.+)$") to { m: List<String> -> 
-            "ACTION: SEARCH_TIMELINE ${m[4]}" 
-        },
-
         // Status Queries (Battery, Time)
         Pattern.compile("(?i)^(what's |what is )(the |my )?battery( level| percentage)?$") to { _ -> "ACTION: GET_BATTERY" },
         Pattern.compile("(?i)^(what's |what is )(the )?time$") to { _ -> "ACTION: GET_TIME" }

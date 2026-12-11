@@ -95,6 +95,6 @@ class ActionPolicyTest {
     fun `leaves safe gemini functions to normal execution`() {
         assertNull(ActionPolicy.actionFromFunction("go_home", emptyMap()))
         assertNull(ActionPolicy.actionFromFunction("open_app", mapOf("app_name" to "YouTube")))
-        assertNull(ActionPolicy.actionFromFunction("search_timeline", mapOf("query" to "receipt")))
+        assertNull(ActionPolicy.actionFromFunction("take_screenshot", emptyMap()))
     }
 }

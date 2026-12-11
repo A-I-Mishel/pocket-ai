@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
    API 31+ cloud backup and device-transfer rules. Pocket excludes all local
-   data: chat/memory/timeline content must not leave the device through a
+   data: chat and memory content must not leave the device through a
    backup transport, and an encrypted vault file is useless without the
    Android Keystore key that created it.
 -->

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-   Pocket stores chat history, memories, screen timeline data and vault
-   metadata locally. None of it is safe to restore on another device (the
+   Pocket stores chat history, memories, and vault metadata locally. None of it is safe to restore on another device (the
    vault key lives in the Android Keystore and never leaves the device), so
    all app data is excluded from Android Backup.
 -->

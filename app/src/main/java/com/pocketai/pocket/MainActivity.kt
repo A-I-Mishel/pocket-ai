@@ -83,9 +83,9 @@ class MainActivity : FragmentActivity() {
                             Screen.Permissions
                         }
                     } else {
-                        // Chat, memory, moods and screen history are local to
-                        // the previous account. Wipe them only when an actual
-                        // signed-in session ends, not on a cold-start null.
+                        // Chat, memory and moods are local to the previous
+                        // account. Wipe them only when an actual signed-in
+                        // session ends, not on a cold-start null.
                         if (previousUser != null) {
                             if (authViewModel.accountDeleted) {
                                 // Account deletion also removes the vault.

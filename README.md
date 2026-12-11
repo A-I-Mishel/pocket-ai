@@ -1,8 +1,8 @@
 # Pocket AI
 
-An Android AI assistant with chat, an encrypted local vault, optional
-cross-app automation, and opt-in screen memory. Built with Kotlin, Jetpack
-Compose, and Firebase Authentication.
+An Android AI assistant with chat, an encrypted local vault, and optional
+cross-app automation. Built with Kotlin, Jetpack Compose, and Firebase
+Authentication.
 
 ## Requirements
 
@@ -61,17 +61,16 @@ unit tests, connected tests, and the release bundle on every push.
 
 - Accessibility and "display over other apps" are optional; chat works
   without them.
-- Screen text is read only while the accessibility service is enabled, and is
-  never stored unless the user enables Screen memory.
-- Password fields and sensitive apps (banking, password managers, system
-  settings) are excluded from capture.
-- Chat history, memory, moods, screen history, and the vault are encrypted at
+- Screen text is read only while the accessibility service is enabled, and
+  only to carry out requests you make. It is never stored.
+- Sensitive apps (banking, password managers, system settings) are excluded
+  from screen reading.
+- Chat history, memory, moods, and the vault are encrypted at
   rest. Android backups are disabled.
 - Calls, SMS, links, taps, typing, and calendar changes require explicit
   confirmation before execution.
 - Chats and attachments are sent to Groq and Google Gemini to generate
-  responses. Screen memory uses Google's embedding API to build a local search
-  index. No data is synced to a Pocket server.
+  responses. No data is synced to a Pocket server.
 - Crash reports go to Firebase Crashlytics (device diagnostics only; no chat
   content or vault data). Full details: [`docs/privacy-policy.md`](docs/privacy-policy.md).
 - Signing out keeps the encrypted vault on the device. Deleting the account

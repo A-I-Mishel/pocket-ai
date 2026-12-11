@@ -15,7 +15,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.work.*
 import java.io.File
 import com.pocketai.pocket.ai.CommandInterpreter
-import com.pocketai.pocket.ai.TimelineManager
 import com.pocketai.pocket.phonecontrol.PhoneActionManager
 import com.pocketai.pocket.security.ActionPolicy
 import com.pocketai.pocket.security.PendingAction
@@ -65,11 +64,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val chatFile = File(application.filesDir, "chat_history.json")
 
     var isBubbleEnabled by mutableStateOf(prefs.getBoolean("show_bubble", true))
-        private set
-
-    // Screen memory is opt-in. It is disabled until the user enables it in
-    // Privacy settings, which also clears any previously recorded screens.
-    var isTimelineEnabled by mutableStateOf(prefs.getBoolean("timeline_enabled", false))
         private set
 
     val vaultManager = VaultManager(VaultRepository(application))
@@ -258,15 +252,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit { putBoolean("show_bubble", enabled) }
     }
 
-    fun toggleTimeline(enabled: Boolean) {
-        isTimelineEnabled = enabled
-        prefs.edit { putBoolean("timeline_enabled", enabled) }
-        if (!enabled) {
-            // Opting out must also remove everything already captured.
-            TimelineManager(getApplication<Application>()).clearAll()
-        }
-    }
-
     /**
      * Removes per-account local data when the user signs out (or lands on the
      * login screen). The encrypted vault is intentionally kept: it is
@@ -277,7 +262,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         clearChat()
         memoryManager.clearMemory()
         vaultManager.resetSession()
-        TimelineManager(getApplication<Application>()).clearAll()
         try {
             File(getApplication<Application>().cacheDir, "images").deleteRecursively()
         } catch (_: Exception) {}

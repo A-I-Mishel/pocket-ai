@@ -129,11 +129,6 @@ class AssistantAgent(
                 parameters = listOf()
             ),
             defineFunction(
-                name = "search_timeline",
-                description = "Search your historical memory of what the user has seen on their screen in the past.",
-                parameters = listOf(Schema.str("query", "The keywords or topic to search for in past screens."))
-            ),
-            defineFunction(
                 name = "fill_from_vault",
                 description = "Request to fill a secret (like a password) from the vault. This will trigger a secure biometric check.",
                 parameters = listOf(Schema.str("label", "The name of the secret to retrieve."))
@@ -400,7 +395,6 @@ class AssistantAgent(
                 "open_app" -> actionManager.openApp(functionCall.args["app_name"] ?: "")
                 "copy_text" -> actionManager.copyToClipboard(functionCall.args["text"] ?: "")
                 "take_screenshot" -> actionManager.takeScreenshot()
-                "search_timeline" -> actionManager.searchTimeline(functionCall.args["query"] ?: "")
                 "set_reminder" -> actionManager.setReminder(functionCall.args["text"] ?: "")
                 "wait" -> actionManager.wait(functionCall.args["millis"]?.toLongOrNull() ?: 1000L)
                 "set_alarm" -> actionManager.setAlarm(functionCall.args["time"] ?: "", functionCall.args["label"])

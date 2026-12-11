@@ -396,22 +396,8 @@ fun AssistantScreen(
                             onCheckedChange = { viewModel.toggleBubble(it) }
                         )
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Screen memory", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "Store recent screen text encrypted on this device so the assistant can search your history. Captured text is sent to Google's Gemini embedding API to build the search index. Off by default; disabling it deletes what was recorded.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = viewModel.isTimelineEnabled,
-                            onCheckedChange = { viewModel.toggleTimeline(it) }
-                        )
-                    }
                     Text(
-                        "Password fields and sensitive apps (password managers, banking, system settings) are never captured.",
+                        "Screen text is read only when you ask the assistant to act, and sensitive apps (password managers, banking, system settings) are hidden from screen reading.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -465,7 +451,7 @@ fun AssistantScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        "This permanently deletes your sign-in and all local Pocket data on this device, including chats, memory, screen history, and vault entries. This cannot be undone."
+                        "This permanently deletes your sign-in and all local Pocket data on this device, including chats, memory, and vault entries. This cannot be undone."
                     )
                     OutlinedTextField(
                         value = deletePassword,

@@ -16,13 +16,13 @@ Pocket processes, where it goes, and how to delete it.
 
 ## Summary
 
-- Pocket has no server of its own. Your chats, memory, moods, screen history,
-  and vault stay encrypted on your device.
+- Pocket has no server of its own. Your chats, memory, moods, and vault stay
+  encrypted on your device.
 - Pocket does not sell personal data, and does not sync your content to a
   Pocket cloud account. (Firestore and cloud storage are not used.)
 - To answer you, the text and attachments you submit are sent to the AI
   providers listed below.
-- Screen capture and automation permissions are optional. Chat works without
+- Screen-reading and automation permissions are optional. Chat works without
   them.
 
 ## Data we process
@@ -42,29 +42,17 @@ Pocket processes, where it goes, and how to delete it.
 - Android backups are disabled, so this data is not backed up to Google or
   any cloud service.
 - Signing out leaves your encrypted vault on the device (still protected by
-  device/biometric authentication) but wipes session chat, memory, and screen
-  history. Deleting your account removes the Firebase account and wipes all
-  local Pocket data, including the vault.
-
-### Screen memory (opt-in, off by default)
-
-- If you enable Screen memory, recent screen text is stored encrypted on your
-  device (at most 500 entries, no older than 7 days) so Pocket can search your
-  history.
-- Captured text is sent to Google's Gemini embedding API to build the local
-  search index. Embeddings themselves are numeric and cannot be reversed
-  into text.
-- Password fields and sensitive apps — password managers, banking apps, and
-  system settings — are never captured.
-- Turning Screen memory off deletes what was recorded.
+  device/biometric authentication) but wipes session chat and memory. Deleting
+  your account removes the Firebase account and wipes all local Pocket data,
+  including the vault.
 
 ### Content you submit to AI providers
 
 - Messages, attached images/documents, and relevant memory/context you
   approve are sent to:
   - Groq — chat completions
-  - Google Gemini — chat completions, vision, and embeddings
-- These providers process the content to generate responses and embeddings
+  - Google Gemini — chat completions and vision
+- These providers process the content to generate responses
   under their own policies. Pocket does not send ephemeral vault content
   (decrypted secrets or vault challenges) to any AI model.
 - When Pocket needs to act on screen content (tap, type, scroll, read), it
@@ -95,8 +83,6 @@ Pocket processes, where it goes, and how to delete it.
 
 - On-device data stays until you delete it, sign out (session data), delete
   your account (everything), or uninstall the app.
-- Screen memory auto-expires (500 entries / 7 days) and can be wiped anytime
-  from Privacy settings.
 - AI-provider copies are governed by those providers' retention policies.
 - To delete your account: Privacy settings → Delete account. This erases the
   Firebase account and all local Pocket data on the device and cannot be

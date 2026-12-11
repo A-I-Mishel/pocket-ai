@@ -113,7 +113,7 @@ fun OnboardingScreen(onComplete: () -> Unit) {
                     )
                     Text(
                         "• Pocket reads screen text only while the accessibility service is on, and only to carry out requests you make.\n" +
-                            "• Screen text is not stored unless you turn on Screen memory in Privacy settings.\n" +
+                            "• Screen text is never stored on the device.\n" +
                             "• Password fields and sensitive apps such as banking and password managers are skipped.\n" +
                             "• Calls, SMS, links, taps, typing, and calendar changes always require your confirmation.\n" +
                             "• Chats and attachments are processed by Groq and Google Gemini to generate responses.\n" +

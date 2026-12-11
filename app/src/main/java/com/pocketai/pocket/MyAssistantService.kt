@@ -242,13 +242,10 @@ class MyAssistantService : AccessibilityService() {
     }
 
 
-    private var lastRecordTime = 0L
-    private val timelineManager by lazy { com.pocketai.pocket.ai.TimelineManager(this) }
-
     /**
-     * Apps whose screens must never be captured into the timeline or sent to
-     * an AI model: password managers, authenticators, banking/wallet apps and
-     * system settings (which can reveal Wi-Fi passwords and account details).
+     * Apps whose screens must never be read or sent to an AI model: password
+     * managers, authenticators, banking/wallet apps and system settings
+     * (which can reveal Wi-Fi passwords and account details).
      */
     private fun isSensitivePackage(packageName: String): Boolean {
         val pkg = packageName.lowercase()
@@ -265,23 +262,8 @@ class MyAssistantService : AccessibilityService() {
     )
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null) return
-
-        // Screen memory is opt-in. Nothing is captured unless the user turned
-        // it on in Privacy settings.
-        val prefs = getSharedPreferences("pocket_prefs", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("timeline_enabled", false)) return
-
-        // Passive Timeline Indexing (Throttle: once every 10 seconds or on window state change)
-        val currentTime = System.currentTimeMillis()
-        if (currentTime - lastRecordTime > 10000 || event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            val packageName = event.packageName?.toString() ?: "unknown"
-            if (packageName != "com.pocketai.pocket" && !isSensitivePackage(packageName)) {
-                val content = getScreenContents()
-                timelineManager.recordScreen(packageName, content)
-                lastRecordTime = currentTime
-            }
-        }
+        // Screen content is read on demand via getScreenContents(), never
+        // recorded passively in the background.
     }
 
     override fun onInterrupt() {}

@@ -50,10 +50,6 @@ class CommandInterpreter(private val actionManager: PhoneActionManager) {
                 actionManager.typeText(text)
             }
             response.startsWith("ACTION: GET_SCREEN", ignoreCase = true) -> actionManager.getScreen()
-            response.startsWith("ACTION: SEARCH_TIMELINE", ignoreCase = true) -> {
-                val query = response.substringAfter("ACTION: SEARCH_TIMELINE").trim()
-                actionManager.searchTimeline(query)
-            }
             response.startsWith("ACTION: SEARCH_WEB", ignoreCase = true) || response.startsWith("ACTION: OPEN_URL", ignoreCase = true) -> {
                 val query = if (response.startsWith("ACTION: SEARCH_WEB", ignoreCase = true)) {
                     response.substringAfter("ACTION: SEARCH_WEB").trim()
