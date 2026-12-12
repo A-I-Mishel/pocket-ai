@@ -68,8 +68,12 @@ Pocket separates conversation from device control:
 - Internal memory extraction uses temperature 0.10 and a 384-token cap.
 - Gemini fallback receives only the tool subset routed for the request and
   caches model clients per model, key, intent, and tool set.
-- The verbatim history window is eight messages; memory injection selects
-  only query-relevant facts/rules (plus recent moods for chat).
+- Context is budgeted per section (7,000 estimated input tokens total):
+  recent turns verbatim within a 1,600-token history budget, older turns in
+  the lookback window as an extractive digest appended to the instructions,
+  and long current prompts truncated while preserving the user's request at
+  the tail. Memory injection selects only query-relevant facts/rules (plus
+  recent moods for chat).
 - Screen reads return a compact graph (`[n7] Button "Send" viewId=…`) with
   stable snapshot IDs; taps prefer `CLICK_NODE <id>` (confirmation-gated like
   other taps) over coordinates.

@@ -7,6 +7,8 @@ import android.net.Uri
 import com.pocketai.pocket.ai.AiIntent
 import com.pocketai.pocket.ai.AiTelemetry
 import com.pocketai.pocket.ai.AiTelemetryEvent
+import com.pocketai.pocket.ai.ContextTurn
+import com.pocketai.pocket.ai.ConversationContextBuilder
 import com.pocketai.pocket.ai.GenerationProfile
 import com.pocketai.pocket.ai.GroqRepository
 import com.pocketai.pocket.ai.IntentRouter
@@ -299,7 +301,7 @@ class AssistantAgent(
             isInternalTask = isInternalTask,
         )
         val profile = PromptBuilder.generationProfile(intent)
-        val systemInstruction = buildSystemInstruction(intent, originalPrompt)
+        var systemInstruction = buildSystemInstruction(intent, originalPrompt)
 
         var enrichedPrompt = prompt
         var finalUri: Uri? = attachmentUri
@@ -324,18 +326,23 @@ class AssistantAgent(
             }
         }
 
-        // Shared history for current turn (Groq -> Gemini hand-off). Keep the
-        // verbatim window small; older context belongs in memory summaries.
-        val turnHistory = mutableListOf<com.pocketai.pocket.ai.GroqMessage>()
-        history.takeLast(8).forEach { msg ->
-            turnHistory.add(
-                com.pocketai.pocket.ai.GroqMessage(
-                    if (msg.isUser) "user" else "assistant",
-                    msg.text.take(4_000),
-                )
-            )
-        }
-        turnHistory.add(com.pocketai.pocket.ai.GroqMessage("user", enrichedPrompt))
+        // Shared history for current turn (Groq -> Gemini hand-off), bounded by
+        // ConversationContextBuilder: recent turns verbatim within budget,
+        // older turns as an extractive digest appended to the instructions,
+        // and the current prompt capped while preserving its tail (the
+        // user's actual request ends enriched prompts).
+        val contextPlan = ConversationContextBuilder.plan(
+            history = history.map { msg ->
+                ContextTurn(role = if (msg.isUser) "user" else "assistant", text = msg.text)
+            },
+            currentPrompt = enrichedPrompt,
+            systemInstruction = systemInstruction,
+        )
+        systemInstruction = ConversationContextBuilder.withSummary(systemInstruction, contextPlan.summary)
+        val turnHistory = contextPlan.recentTurns
+            .map { turn -> com.pocketai.pocket.ai.GroqMessage(turn.role, turn.text) }
+            .toMutableList()
+        turnHistory.add(com.pocketai.pocket.ai.GroqMessage("user", contextPlan.currentPrompt))
 
         if (finalUri == null) {
             try {
