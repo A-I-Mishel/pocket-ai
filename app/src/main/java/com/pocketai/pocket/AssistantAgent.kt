@@ -5,11 +5,14 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import com.pocketai.pocket.ai.AiIntent
+import com.pocketai.pocket.ai.AiProviderErrors
+import com.pocketai.pocket.ai.AiProviderHealth
 import com.pocketai.pocket.ai.AiTelemetry
 import com.pocketai.pocket.ai.AiTelemetryEvent
 import com.pocketai.pocket.ai.ContextTurn
 import com.pocketai.pocket.ai.ConversationContextBuilder
 import com.pocketai.pocket.ai.GenerationProfile
+import com.pocketai.pocket.ai.GroqHttpException
 import com.pocketai.pocket.ai.GroqRepository
 import com.pocketai.pocket.ai.IntentRouter
 import com.pocketai.pocket.ai.PromptBuilder
@@ -25,7 +28,9 @@ import com.google.ai.client.generativeai.type.defineFunction
 import com.google.ai.client.generativeai.type.generationConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 class AssistantAgent(
@@ -37,6 +42,36 @@ class AssistantAgent(
 ) {
     private val groqRepository = GroqRepository(groqApiKey)
     private val localIntelligence = com.pocketai.pocket.ai.LocalIntelligence()
+
+    private companion object {
+        const val GROQ_STREAM_TIMEOUT_MS = 60_000L
+        const val GROQ_COMPLETION_TIMEOUT_MS = 30_000L
+        const val GROQ_SERVER_COOLDOWN_MS = 15_000L
+        const val GEMINI_ATTEMPT_TIMEOUT_MS = 75_000L
+        const val GEMINI_TOTAL_BUDGET_MS = 100_000L
+        const val GEMINI_MODEL_COOLDOWN_MS = 20_000L
+        const val GEMINI_KEY_COOLDOWN_MS = 10 * 60_000L
+        const val RETIRED_MODEL_COOLDOWN_MS = 10 * 60_000L
+        val GEMINI_MODEL_LADDER = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
+    }
+
+    /**
+     * Free-tier downgrade ladder. Each Groq model has its own quota, so a
+     * rate-limited primary can fall back to a lighter model before leaving the
+     * provider. Device actions skip qwen because Gemini's real function
+     * calling is safer than text-parsed actions when the primary fails.
+     */
+    private fun groqModelLadder(intent: AiIntent): List<String> = when (intent) {
+        AiIntent.CHAT -> GroqRepository.TEXT_MODEL_LADDER
+        AiIntent.DEVICE_ACTION -> listOf(
+            GroqRepository.DEFAULT_TEXT_MODEL,
+            GroqRepository.LIGHTWEIGHT_TEXT_MODEL,
+        )
+        AiIntent.INTERNAL -> listOf(
+            GroqRepository.LIGHTWEIGHT_TEXT_MODEL,
+            GroqRepository.DEFAULT_TEXT_MODEL,
+        )
+    }
 
     /**
      * PDFBox resource initialization is expensive, so the document parser is
@@ -235,7 +270,12 @@ class AssistantAgent(
             )
     )
 
-    private val geminiModelCache = mutableMapOf<String, GenerativeModel>()
+    private data class CachedGeminiModel(
+        val instructionHash: Int,
+        val model: GenerativeModel,
+    )
+
+    private val geminiModelCache = mutableMapOf<String, CachedGeminiModel>()
 
     private fun geminiTools(intent: AiIntent, query: String): List<Tool> {
         val names = ToolRouter.toolsFor(query, intent)
@@ -262,22 +302,28 @@ class AssistantAgent(
             profile.temperature.toString(),
             profile.maxTokens.toString(),
             toolNames.joinToString(","),
-            systemInstruction.hashCode().toString(),
         ).joinToString("|")
+        val instructionHash = systemInstruction.hashCode()
         return synchronized(geminiModelCache) {
-            geminiModelCache.getOrPut(cacheKey) {
-                GenerativeModel(
-                    modelName = modelName,
-                    apiKey = apiKey,
-                    tools = tools,
-                    systemInstruction = content { text(systemInstruction) },
-                    generationConfig = generationConfig {
-                        temperature = profile.temperature.toFloat()
-                        topP = profile.topP.toFloat()
-                        maxOutputTokens = profile.maxTokens
-                        if (intent == AiIntent.CHAT) topK = 40
-                    },
-                )
+            val cached = geminiModelCache[cacheKey]
+            if (cached != null && cached.instructionHash == instructionHash) {
+                return@synchronized cached.model
+            }
+            // Dynamic memory/summary changes each turn. Replace the entry
+            // instead of accumulating one model per instruction hash.
+            GenerativeModel(
+                modelName = modelName,
+                apiKey = apiKey,
+                tools = tools,
+                systemInstruction = content { text(systemInstruction) },
+                generationConfig = generationConfig {
+                    temperature = profile.temperature.toFloat()
+                    topP = profile.topP.toFloat()
+                    maxOutputTokens = profile.maxTokens
+                    if (intent == AiIntent.CHAT) topK = 40
+                },
+            ).also { model ->
+                geminiModelCache[cacheKey] = CachedGeminiModel(instructionHash, model)
             }
         }
     }
@@ -344,126 +390,220 @@ class AssistantAgent(
             .toMutableList()
         turnHistory.add(com.pocketai.pocket.ai.GroqMessage("user", contextPlan.currentPrompt))
 
+        var sawRateLimit = false
         if (finalUri == null) {
-            try {
-                if (intent == AiIntent.CHAT && !isInternalTask && onToken != null) {
-                    var firstTokenAtNanos: Long? = null
-                    val completion = groqRepository.streamChatWithHistory(
-                        messages = turnHistory,
-                        systemPrompt = systemInstruction,
-                        profile = profile,
-                    ) { token ->
-                        if (firstTokenAtNanos == null) firstTokenAtNanos = System.nanoTime()
-                        onToken(token)
+            val groqModels = groqModelLadder(intent)
+            val primaryGroqModel = groqModels.first()
+            for (model in groqModels) {
+                if (AiProviderHealth.isCoolingDown("groq", model)) {
+                    android.util.Log.d("AssistantAgent", "Skipping cooled-down Groq model $model")
+                    continue
+                }
+                val attemptStartedAtNanos = System.nanoTime()
+                var emittedToken = false
+                var actionExecuted = false
+                try {
+                    if (intent == AiIntent.CHAT && !isInternalTask && onToken != null) {
+                        var firstTokenAtNanos: Long? = null
+                        val completion = withTimeout(GROQ_STREAM_TIMEOUT_MS) {
+                            groqRepository.streamChatWithHistory(
+                                messages = turnHistory,
+                                systemPrompt = systemInstruction,
+                                profile = profile,
+                                model = model,
+                            ) { token ->
+                                emittedToken = true
+                                if (firstTokenAtNanos == null) firstTokenAtNanos = System.nanoTime()
+                                onToken(token)
+                            }
+                        }
+                        AiProviderHealth.markSuccess("groq", model)
+                        AiTelemetry.record(
+                            AiTelemetryEvent(
+                                provider = "groq",
+                                model = completion.model,
+                                intent = intent,
+                                success = true,
+                                fallback = model != primaryGroqModel,
+                                firstTokenMs = firstTokenAtNanos?.let { (it - startedAtNanos) / 1_000_000 },
+                                totalMs = (System.nanoTime() - startedAtNanos) / 1_000_000,
+                                promptTokens = completion.promptTokens,
+                                completionTokens = completion.completionTokens,
+                                cachedTokens = completion.cachedTokens,
+                            )
+                        )
+                        return completion.text
+                    }
+
+                    val maxSteps = if (intent == AiIntent.DEVICE_ACTION) 4 else 2
+                    repeat(maxSteps) {
+                        val completion = withTimeout(GROQ_COMPLETION_TIMEOUT_MS) {
+                            groqRepository.completeWithHistory(
+                                messages = turnHistory,
+                                systemPrompt = systemInstruction,
+                                profile = profile,
+                                model = model,
+                            )
+                        }
+                        AiProviderHealth.markSuccess("groq", model)
+                        AiTelemetry.record(
+                            AiTelemetryEvent(
+                                provider = "groq",
+                                model = completion.model,
+                                intent = intent,
+                                success = true,
+                                fallback = model != primaryGroqModel,
+                                totalMs = (System.nanoTime() - startedAtNanos) / 1_000_000,
+                                promptTokens = completion.promptTokens,
+                                completionTokens = completion.completionTokens,
+                                cachedTokens = completion.cachedTokens,
+                            )
+                        )
+                        val response = completion.text
+
+                        turnHistory.add(com.pocketai.pocket.ai.GroqMessage("assistant", response))
+
+                        if (isInternalTask) return response
+
+                        val actionLine = ActionPolicy.extractActionLine(response) ?: return response
+                        // Never execute risky actions inside the agent. Hand the
+                        // response back so ChatViewModel can ask the user first.
+                        if (ActionPolicy.requiresConfirmation(actionLine)) return response
+
+                        val actionResult = interpreter.interpretAndExecute(actionLine) ?: return response
+                        actionExecuted = true
+                        AiTelemetry.record(
+                            AiTelemetryEvent(
+                                provider = "groq",
+                                model = completion.model,
+                                intent = intent,
+                                success = true,
+                                fallback = model != primaryGroqModel,
+                                totalMs = (System.nanoTime() - startedAtNanos) / 1_000_000,
+                                promptTokens = completion.promptTokens,
+                                completionTokens = completion.completionTokens,
+                                cachedTokens = completion.cachedTokens,
+                                toolName = ActionPolicy.actionName(actionLine),
+                                toolSuccess = !actionResult.contains("Invalid", ignoreCase = true),
+                            )
+                        )
+                        if (intent != AiIntent.DEVICE_ACTION) return response
+
+                        turnHistory.add(com.pocketai.pocket.ai.GroqMessage("user", "[ACTION RESULT: $actionResult]\nWhat's the next step?"))
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    AiProviderHealth.markCoolingDown(
+                        provider = "groq",
+                        model = model,
+                        cooldownMs = GROQ_SERVER_COOLDOWN_MS,
+                    )
+                    AiTelemetry.record(
+                        AiTelemetryEvent(
+                            provider = "groq",
+                            model = model,
+                            intent = intent,
+                            success = false,
+                            fallback = true,
+                            totalMs = (System.nanoTime() - startedAtNanos) / 1_000_000,
+                            promptTokens = AiTelemetry.estimateTokens(systemInstruction),
+                            errorKind = "Timeout",
+                        )
+                    )
+                    android.util.Log.w("AssistantAgent", "Groq model $model timed out")
+                    if (actionExecuted) {
+                        return "I stopped after completing part of that action because the AI timed out. Check the screen before trying again."
+                    }
+                    if (emittedToken) break
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val rateLimited = AiProviderErrors.isRateLimit(e)
+                    if (rateLimited) {
+                        sawRateLimit = true
+                        AiProviderHealth.markRateLimited(
+                            provider = "groq",
+                            model = model,
+                            retryAfterMs = AiProviderErrors.retryAfterMs(e),
+                        )
+                    } else if (e is GroqHttpException && e.statusCode >= 500) {
+                        AiProviderHealth.markCoolingDown(
+                            provider = "groq",
+                            model = model,
+                            cooldownMs = GROQ_SERVER_COOLDOWN_MS,
+                        )
+                    } else if (AiProviderErrors.isModelNotFound(e)) {
+                        AiProviderHealth.markCoolingDown(
+                            provider = "groq",
+                            model = model,
+                            cooldownMs = RETIRED_MODEL_COOLDOWN_MS,
+                        )
                     }
                     AiTelemetry.record(
                         AiTelemetryEvent(
                             provider = "groq",
-                            model = completion.model,
+                            model = model,
                             intent = intent,
-                            success = true,
-                            firstTokenMs = firstTokenAtNanos?.let { (it - startedAtNanos) / 1_000_000 },
+                            success = false,
+                            fallback = true,
                             totalMs = (System.nanoTime() - startedAtNanos) / 1_000_000,
-                            promptTokens = completion.promptTokens,
-                            completionTokens = completion.completionTokens,
+                            promptTokens = AiTelemetry.estimateTokens(systemInstruction),
+                            errorKind = e.javaClass.simpleName,
+                            rateLimited = rateLimited,
                         )
                     )
-                    return completion.text
+                    android.util.Log.w(
+                        "AssistantAgent",
+                        "Groq model $model failed (${e.javaClass.simpleName}); trying next fallback"
+                    )
+                    // Replaying an action-bearing turn on another model could
+                    // duplicate a real side effect. Stop instead.
+                    if (actionExecuted) {
+                        return "I hit a snag after completing part of that action, so I stopped to avoid repeating it. Please check the screen."
+                    }
+                    if (emittedToken) break
+                    // An invalid Groq key will fail every model; go straight
+                    // to the independent Gemini keys.
+                    if (AiProviderErrors.isAuthFailure(e)) break
                 }
-
-                val maxSteps = if (intent == AiIntent.DEVICE_ACTION) 4 else 2
-                repeat(maxSteps) {
-                    val completion = groqRepository.completeWithHistory(
-                        messages = turnHistory,
-                        systemPrompt = systemInstruction,
-                        profile = profile,
-                    )
-                    AiTelemetry.record(
-                        AiTelemetryEvent(
-                            provider = "groq",
-                            model = completion.model,
-                            intent = intent,
-                            success = true,
-                            totalMs = (System.nanoTime() - startedAtNanos) / 1_000_000,
-                            promptTokens = completion.promptTokens,
-                            completionTokens = completion.completionTokens,
-                        )
-                    )
-                    val response = completion.text
-
-                    turnHistory.add(com.pocketai.pocket.ai.GroqMessage("assistant", response))
-
-                    if (isInternalTask) return response
-
-                    val actionLine = ActionPolicy.extractActionLine(response) ?: return response
-                    // Never execute risky actions inside the agent. Hand the
-                    // response back so ChatViewModel can ask the user first.
-                    if (ActionPolicy.requiresConfirmation(actionLine)) return response
-
-                    val actionResult = interpreter.interpretAndExecute(actionLine) ?: return response
-                    AiTelemetry.record(
-                        AiTelemetryEvent(
-                            provider = "groq",
-                            model = completion.model,
-                            intent = intent,
-                            success = true,
-                            totalMs = (System.nanoTime() - startedAtNanos) / 1_000_000,
-                            promptTokens = completion.promptTokens,
-                            completionTokens = completion.completionTokens,
-                            toolName = ActionPolicy.actionName(actionLine),
-                            toolSuccess = !actionResult.contains("Invalid", ignoreCase = true),
-                        )
-                    )
-                    if (intent != AiIntent.DEVICE_ACTION) return response
-
-                    turnHistory.add(com.pocketai.pocket.ai.GroqMessage("user", "[ACTION RESULT: $actionResult]\nWhat's the next step?"))
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                AiTelemetry.record(
-                    AiTelemetryEvent(
-                        provider = "groq",
-                        model = GroqRepository.DEFAULT_TEXT_MODEL,
-                        intent = intent,
-                        success = false,
-                        fallback = true,
-                        totalMs = (System.nanoTime() - startedAtNanos) / 1_000_000,
-                        promptTokens = AiTelemetry.estimateTokens(systemInstruction),
-                        errorKind = e.javaClass.simpleName,
-                    )
-                )
-                android.util.Log.w(
-                    "AssistantAgent",
-                    "Groq primary attempt failed (${e.javaClass.simpleName}); falling back to Gemini"
-                )
             }
         }
 
-        // Gemini Fallback with Key Rotation and Preserved turnHistory
+        // Gemini fallback with key rotation and preserved turnHistory.
         // Current Gemini flash tiers (Dec 2026). The 1.5/2.0 models are gone.
-        val fallbackModels = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
-        for (modelName in fallbackModels) {
-            // Try EVERY available key for each model before giving up
+        // A total deadline prevents a dead endpoint from holding the turn for
+        // minutes when several keys are configured.
+        val geminiDeadlineNanos = System.nanoTime() + GEMINI_TOTAL_BUDGET_MS * 1_000_000
+        geminiModels@ for (modelName in GEMINI_MODEL_LADDER) {
+            // Try every available key for each model before giving up.
             for (keyIndex in geminiApiKeys.indices) {
+                if (System.nanoTime() >= geminiDeadlineNanos) break@geminiModels
+                if (AiProviderHealth.isCoolingDown("gemini", modelName, keyIndex) ||
+                    AiProviderHealth.isCoolingDown("gemini", null, keyIndex)
+                ) {
+                    android.util.Log.d("AssistantAgent", "Skipping cooled-down Gemini model $modelName key $keyIndex")
+                    continue
+                }
                 val attemptStartedAtNanos = System.nanoTime()
                 try {
                     val apiKey = geminiApiKeys[keyIndex]
                     android.util.Log.d("AssistantAgent", "Attempting $modelName with key index $keyIndex")
-                    val result = processWithGemini(
-                        context = context,
-                        actionManager = actionManager,
-                        modelName = modelName,
-                        apiKey = apiKey,
-                        keyIndex = keyIndex,
-                        systemInstruction = systemInstruction,
-                        turnHistory = turnHistory,
-                        isInternalTask = isInternalTask,
-                        imageUri = finalUri,
-                        intent = intent,
-                        profile = profile,
-                        query = originalPrompt,
-                    )
+                    val result = withTimeout(GEMINI_ATTEMPT_TIMEOUT_MS) {
+                        processWithGemini(
+                            context = context,
+                            actionManager = actionManager,
+                            modelName = modelName,
+                            apiKey = apiKey,
+                            keyIndex = keyIndex,
+                            systemInstruction = systemInstruction,
+                            turnHistory = turnHistory,
+                            isInternalTask = isInternalTask,
+                            imageUri = finalUri,
+                            intent = intent,
+                            profile = profile,
+                            query = originalPrompt,
+                        )
+                    }
+                    AiProviderHealth.markSuccess("gemini", modelName, keyIndex)
                     AiTelemetry.record(
                         AiTelemetryEvent(
                             provider = "gemini",
@@ -478,9 +618,47 @@ class AssistantAgent(
                         )
                     )
                     return result
+                } catch (e: TimeoutCancellationException) {
+                    AiProviderHealth.markCoolingDown(
+                        provider = "gemini",
+                        model = modelName,
+                        keyIndex = keyIndex,
+                        cooldownMs = GEMINI_MODEL_COOLDOWN_MS,
+                    )
+                    AiTelemetry.record(
+                        AiTelemetryEvent(
+                            provider = "gemini",
+                            model = modelName,
+                            intent = intent,
+                            success = false,
+                            fallback = true,
+                            totalMs = (System.nanoTime() - attemptStartedAtNanos) / 1_000_000,
+                            promptTokens = AiTelemetry.estimateTokens(systemInstruction),
+                            errorKind = "Timeout",
+                        )
+                    )
+                    android.util.Log.w("AssistantAgent", "Gemini model $modelName key $keyIndex timed out")
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    val rateLimited = AiProviderErrors.isRateLimit(e)
+                    when {
+                        rateLimited -> {
+                            sawRateLimit = true
+                            AiProviderHealth.markRateLimited(
+                                provider = "gemini",
+                                model = modelName,
+                                keyIndex = keyIndex,
+                                retryAfterMs = AiProviderErrors.retryAfterMs(e),
+                            )
+                        }
+                        AiProviderErrors.isAuthFailure(e) -> AiProviderHealth.markCoolingDown(
+                            provider = "gemini",
+                            model = null,
+                            keyIndex = keyIndex,
+                            cooldownMs = GEMINI_KEY_COOLDOWN_MS,
+                        )
+                    }
                     AiTelemetry.record(
                         AiTelemetryEvent(
                             provider = "gemini",
@@ -491,23 +669,31 @@ class AssistantAgent(
                             totalMs = (System.nanoTime() - attemptStartedAtNanos) / 1_000_000,
                             promptTokens = AiTelemetry.estimateTokens(systemInstruction),
                             errorKind = e.javaClass.simpleName,
+                            rateLimited = rateLimited,
                         )
                     )
                     android.util.Log.e(
                         "AssistantAgent",
                         "Gemini model $modelName with key index $keyIndex failed (${e.javaClass.simpleName})"
                     )
-                    // If it's a model not found error, don't bother trying more
-                    // keys for THIS model. Inspect the message, not the log.
-                    val errorMsg = e.message ?: ""
-                    if (errorMsg.contains("404") || errorMsg.contains("not found")) {
+                    // Unknown model: no point trying more keys for this model.
+                    if (AiProviderErrors.isModelNotFound(e)) {
                         break
                     }
                 }
             }
         }
 
-        return "Error: All AI engines are currently rate-limited. Please try again in 60 seconds."
+        val waitMs = AiProviderHealth.shortestRemainingMs()
+        if (waitMs <= 0L && !sawRateLimit) {
+            return "AI is unavailable right now. Check your connection and try again - device actions still work offline."
+        }
+        val waitText = when {
+            waitMs <= 0L -> "a moment"
+            waitMs < 60_000L -> "${(waitMs + 999L) / 1000L}s"
+            else -> "${(waitMs + 59_999L) / 60_000L} min"
+        }
+        return "Free-tier AI limit reached. Try again in about $waitText - device actions still work offline."
     }
 
     private suspend fun processWithGemini(

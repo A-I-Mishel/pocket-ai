@@ -17,9 +17,11 @@ data class AiTelemetryEvent(
     val totalMs: Long = 0L,
     val promptTokens: Int = 0,
     val completionTokens: Int = 0,
+    val cachedTokens: Int = 0,
     val toolName: String? = null,
     val toolSuccess: Boolean? = null,
     val errorKind: String? = null,
+    val rateLimited: Boolean = false,
 )
 
 data class AiTelemetrySummary(
@@ -28,10 +30,12 @@ data class AiTelemetrySummary(
     val fallbacks: Int = 0,
     val promptTokens: Long = 0L,
     val completionTokens: Long = 0L,
+    val cachedTokens: Long = 0L,
     val averageTotalMs: Long = 0L,
     val averageFirstTokenMs: Long? = null,
     val toolCalls: Int = 0,
     val toolSuccesses: Int = 0,
+    val rateLimitEvents: Int = 0,
 )
 
 object AiTelemetry {
@@ -61,10 +65,12 @@ object AiTelemetry {
             fallbacks = events.count { it.fallback },
             promptTokens = events.sumOf { it.promptTokens.toLong() },
             completionTokens = events.sumOf { it.completionTokens.toLong() },
+            cachedTokens = events.sumOf { it.cachedTokens.toLong() },
             averageTotalMs = if (positiveTotalTimings.isEmpty()) 0L else positiveTotalTimings.sum() / positiveTotalTimings.size,
             averageFirstTokenMs = firstTokenTimings.takeIf { it.isNotEmpty() }?.let { it.sum() / it.size },
             toolCalls = toolEvents.size,
             toolSuccesses = toolEvents.count { it.toolSuccess == true },
+            rateLimitEvents = events.count { it.rateLimited },
         )
     }
 

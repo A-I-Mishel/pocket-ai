@@ -23,11 +23,13 @@ data class GroqCompletion(
     val text: String,
     val promptTokens: Int = 0,
     val completionTokens: Int = 0,
+    val cachedTokens: Int = 0,
     val model: String = GroqRepository.DEFAULT_TEXT_MODEL,
 )
 
 private data class GroqStreamChunk(
     @SerializedName("choices") val choices: List<GroqStreamChoice>? = null,
+    @SerializedName("usage") val usage: GroqUsage? = null,
 )
 
 private data class GroqStreamChoice(
@@ -42,7 +44,16 @@ class GroqRepository(private val apiKey: String) {
 
     companion object {
         // Groq retired llama-3.3-70b-versatile and the old vision preview.
+        // The ladder uses separate free-tier quotas and prompt caching on the
+        // gpt-oss models; qwen is the last Groq resort before Gemini.
         const val DEFAULT_TEXT_MODEL = "openai/gpt-oss-120b"
+        const val LIGHTWEIGHT_TEXT_MODEL = "openai/gpt-oss-20b"
+        const val LAST_RESORT_TEXT_MODEL = "qwen/qwen3.8-27b"
+        val TEXT_MODEL_LADDER = listOf(
+            DEFAULT_TEXT_MODEL,
+            LIGHTWEIGHT_TEXT_MODEL,
+            LAST_RESORT_TEXT_MODEL,
+        )
         private const val BASE_URL = "https://api.groq.com/openai/"
         private const val MAX_RETRIES = 3
 
@@ -55,14 +66,25 @@ class GroqRepository(private val apiKey: String) {
                     ?.choices?.firstOrNull()?.delta?.content
             }.getOrNull()
         }
+
+        /** Extracts the final usage chunk when `stream_options.include_usage` is set. */
+        internal fun parseStreamUsage(dataPayload: String, gson: Gson = Gson()): GroqUsage? {
+            val payload = dataPayload.trim()
+            if (payload.isEmpty() || payload == "[DONE]") return null
+            return runCatching {
+                gson.fromJson(payload, GroqStreamChunk::class.java)?.usage
+            }.getOrNull()
+        }
     }
 
     // No blocking retry interceptor: retries happen in coroutine code below so
     // OkHttp worker threads are never parked with Thread.sleep.
     private val okHttpClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
+        // Bounds blocking `execute()` streams too, not just suspend calls.
+        .callTimeout(60, TimeUnit.SECONDS)
         .build()
 
     private val gson = Gson()
@@ -118,14 +140,26 @@ class GroqRepository(private val apiKey: String) {
                     text = text,
                     promptTokens = response.usage?.promptTokens ?: estimatePromptTokens(allMessages),
                     completionTokens = response.usage?.completionTokens ?: AiTelemetry.estimateTokens(text),
+                    cachedTokens = response.usage?.promptTokensDetails?.cachedTokens ?: 0,
                     model = model,
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // A 429 is a quota signal, not a transient blip. Sleeping for a
+                // provider-supplied Retry-After can freeze the user's turn for
+                // minutes; hand control back so the model ladder can fall back.
+                if (AiProviderErrors.isRateLimit(e)) {
+                    throw AiRateLimitedException(
+                        provider = "groq",
+                        model = model,
+                        retryAfterMs = AiProviderErrors.cooldownMs(e),
+                        cause = e,
+                    )
+                }
                 if (!isRetryable(e) || attempt >= MAX_RETRIES) throw e
                 attempt++
-                delay(retryDelayMs(attempt, e))
+                delay(retryDelayMs(attempt))
             }
         }
     }
@@ -153,6 +187,7 @@ class GroqRepository(private val apiKey: String) {
             topP = profile.topP,
             maxTokens = profile.maxTokens,
             stream = true,
+            streamOptions = GroqStreamOptions(includeUsage = true),
         )
         val json = gson.toJson(request)
         val httpRequest = Request.Builder()
@@ -163,18 +198,17 @@ class GroqRepository(private val apiKey: String) {
             .build()
 
         val output = StringBuilder()
+        var streamUsage: GroqUsage? = null
         var attempt = 0
         while (true) {
             coroutineContext.ensureActive()
-            var retryAfterMs: Long? = null
-            var retryableStatus = false
             try {
                 withContext(Dispatchers.IO) {
                     okHttpClient.newCall(httpRequest).execute().use { response ->
                         if (!response.isSuccessful) {
-                            retryableStatus = response.code == 429 || response.code >= 500
-                            retryAfterMs = response.headers["Retry-After"]?.toLongOrNull()?.let { it * 1000 }
-                            throw IOException("Groq HTTP ${response.code}")
+                            val retryAfterMs = response.headers["Retry-After"]
+                                ?.toLongOrNull()?.let { it * 1000 }
+                            throw GroqHttpException(response.code, retryAfterMs)
                         }
                         val source = response.body?.source()
                             ?: throw IOException("Empty Groq stream body")
@@ -182,11 +216,13 @@ class GroqRepository(private val apiKey: String) {
                             coroutineContext.ensureActive()
                             val line = source.readUtf8Line() ?: break
                             if (!line.startsWith("data:")) continue
-                            val token = parseStreamDelta(line.removePrefix("data:"), gson)
+                            val payload = line.removePrefix("data:")
+                            val token = parseStreamDelta(payload, gson)
                             if (!token.isNullOrEmpty()) {
                                 output.append(token)
                                 onToken(token)
                             }
+                            parseStreamUsage(payload, gson)?.let { streamUsage = it }
                         }
                     }
                 }
@@ -194,18 +230,30 @@ class GroqRepository(private val apiKey: String) {
                 val text = output.toString()
                 return GroqCompletion(
                     text = text,
-                    promptTokens = estimatePromptTokens(allMessages),
-                    completionTokens = AiTelemetry.estimateTokens(text),
+                    promptTokens = streamUsage?.promptTokens ?: estimatePromptTokens(allMessages),
+                    completionTokens = streamUsage?.completionTokens ?: AiTelemetry.estimateTokens(text),
+                    cachedTokens = streamUsage?.promptTokensDetails?.cachedTokens ?: 0,
                     model = model,
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val canRetry = output.isEmpty() && attempt < MAX_RETRIES &&
-                    (retryableStatus || isRetryable(e))
+                // Same policy as non-streaming: never park the turn on a
+                // 429 Retry-After, let the caller try the next model/key.
+                if (AiProviderErrors.isRateLimit(e)) {
+                    throw AiRateLimitedException(
+                        provider = "groq",
+                        model = model,
+                        retryAfterMs = AiProviderErrors.cooldownMs(e),
+                        cause = e,
+                    )
+                }
+                // Retry only before any token is visible to the UI, otherwise
+                // a second stream would duplicate text in the placeholder.
+                val canRetry = output.isEmpty() && attempt < MAX_RETRIES && isRetryable(e)
                 if (!canRetry) throw e
                 attempt++
-                delay(retryAfterMs ?: retryDelayMs(attempt, e))
+                delay(retryDelayMs(attempt))
             }
         }
     }
@@ -214,16 +262,19 @@ class GroqRepository(private val apiKey: String) {
         messages.sumOf { AiTelemetry.estimateTokens(it.content?.toString().orEmpty()) }
 
     private fun isRetryable(error: Throwable): Boolean = when (error) {
-        is HttpException -> error.code() == 429 || error.code() >= 500
+        is AiRateLimitedException -> false
+        is GroqHttpException -> error.statusCode >= 500
+        is HttpException -> error.code() >= 500
         is IOException -> true
         else -> false
     }
 
-    private fun retryDelayMs(attempt: Int, error: Throwable): Long {
-        val retryAfterSeconds = (error as? HttpException)
-            ?.response()?.headers()?.get("Retry-After")?.toLongOrNull()
-        if (retryAfterSeconds != null) return retryAfterSeconds * 1000
+    /**
+     * In-turn retries are capped at 1.5s. Longer waits belong to the model
+     * ladder/cooldown path, not to a frozen chat turn.
+     */
+    private fun retryDelayMs(attempt: Int): Long {
         val backoff = 600L * (1L shl (attempt - 1).coerceAtLeast(0))
-        return backoff + Random.nextLong(0, 250)
+        return (backoff + Random.nextLong(0, 250)).coerceAtMost(1_500L)
     }
 }

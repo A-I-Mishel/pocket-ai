@@ -26,6 +26,13 @@ data class GroqRequest(
     val maxTokens: Int? = null,
     @SerializedName("stream")
     val stream: Boolean = false,
+    @SerializedName("stream_options")
+    val streamOptions: GroqStreamOptions? = null,
+)
+
+data class GroqStreamOptions(
+    @SerializedName("include_usage")
+    val includeUsage: Boolean = true,
 )
 
 data class GroqMessage(
@@ -49,6 +56,13 @@ data class GroqUsage(
     val completionTokens: Int? = null,
     @SerializedName("total_tokens")
     val totalTokens: Int? = null,
+    @SerializedName("prompt_tokens_details")
+    val promptTokensDetails: GroqPromptTokensDetails? = null,
+)
+
+data class GroqPromptTokensDetails(
+    @SerializedName("cached_tokens")
+    val cachedTokens: Int? = null,
 )
 
 data class Choice(
