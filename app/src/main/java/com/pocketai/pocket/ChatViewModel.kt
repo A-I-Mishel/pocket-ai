@@ -3,6 +3,7 @@ package com.pocketai.pocket
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.*
@@ -14,6 +15,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.*
 import java.io.File
+import com.pocketai.pocket.ai.AiTelemetry
 import com.pocketai.pocket.ai.CommandInterpreter
 import com.pocketai.pocket.phonecontrol.PhoneActionManager
 import com.pocketai.pocket.security.ActionPolicy
@@ -432,6 +434,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 handleRawAIResponse(rawResponse, onVaultTrigger)
+                if (BuildConfig.DEBUG) logTelemetrySummary()
             } catch (e: Exception) {
                 streamingPlaceholderTimestamp?.let { timestamp ->
                     val index = messages.indexOfFirst {
@@ -444,6 +447,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 isThinking = false
             }
         }
+    }
+
+    /**
+     * Debug-only, content-free AI counters. Logcat is the measurement surface
+     * for verifying prompt-cache hits (`cached` vs `prompt`) and latency on a
+     * real device, without exposing prompts or completions.
+     */
+    private fun logTelemetrySummary() {
+        val s = AiTelemetry.summary()
+        Log.d(
+            "PocketAI",
+            "ai summary total=${s.total} ok=${s.successes} fallback=${s.fallbacks} " +
+                "prompt=${s.promptTokens} cached=${s.cachedTokens} completion=${s.completionTokens} " +
+                "avgMs=${s.averageTotalMs} firstTokenMs=${s.averageFirstTokenMs ?: -1} " +
+                "tools=${s.toolCalls}/${s.toolSuccesses} rateLimited=${s.rateLimitEvents}",
+        )
     }
 
     /**

@@ -23,6 +23,7 @@ import com.google.ai.client.generativeai.GenerativeModel
 import com.google.ai.client.generativeai.type.FunctionResponsePart
 import com.google.ai.client.generativeai.type.Schema
 import com.google.ai.client.generativeai.type.Tool
+import com.google.ai.client.generativeai.type.UsageMetadata
 import com.google.ai.client.generativeai.type.content
 import com.google.ai.client.generativeai.type.defineFunction
 import com.google.ai.client.generativeai.type.generationConfig
@@ -274,6 +275,13 @@ class AssistantAgent(
     private data class CachedGeminiModel(
         val instructionHash: Int,
         val model: GenerativeModel,
+    )
+
+    /** Final/streamed text plus provider-reported usage (0 when unavailable). */
+    private data class GeminiResult(
+        val text: String,
+        val promptTokens: Int = 0,
+        val completionTokens: Int = 0,
     )
 
     private val geminiModelCache = mutableMapOf<String, CachedGeminiModel>()
@@ -625,12 +633,14 @@ class AssistantAgent(
                             fallback = true,
                             firstTokenMs = firstTokenAtNanos?.let { (it - attemptStartedAtNanos) / 1_000_000 },
                             totalMs = (System.nanoTime() - attemptStartedAtNanos) / 1_000_000,
-                            promptTokens = AiTelemetry.estimateTokens(systemInstruction) +
-                                turnHistory.sumOf { AiTelemetry.estimateTokens(it.content?.toString().orEmpty()) },
-                            completionTokens = AiTelemetry.estimateTokens(result),
+                            promptTokens = result.promptTokens.takeIf { it > 0 }
+                                ?: (AiTelemetry.estimateTokens(systemInstruction) +
+                                    turnHistory.sumOf { AiTelemetry.estimateTokens(it.content?.toString().orEmpty()) }),
+                            completionTokens = result.completionTokens.takeIf { it > 0 }
+                                ?: AiTelemetry.estimateTokens(result.text),
                         )
                     )
-                    return result
+                    return result.text
                 } catch (e: TimeoutCancellationException) {
                     AiProviderHealth.markCoolingDown(
                         provider = "gemini",
@@ -741,7 +751,7 @@ class AssistantAgent(
         profile: GenerationProfile,
         query: String,
         onToken: (suspend (String) -> Unit)? = null,
-    ): String {
+    ): GeminiResult {
         val model = geminiModel(modelName, apiKey, keyIndex, systemInstruction, intent, profile, query)
         
         // Convert shared turnHistory to Gemini format
@@ -766,17 +776,29 @@ class AssistantAgent(
         // stream cannot produce a function call that needs the loop below.
         if (onToken != null && intent == AiIntent.CHAT) {
             val streamed = StringBuilder()
+            var streamUsage: UsageMetadata? = null
             chat.sendMessageStream(userContent).collect { chunk ->
+                chunk.usageMetadata?.let { streamUsage = it }
                 val token = chunk.text
                 if (!token.isNullOrEmpty()) {
                     streamed.append(token)
                     onToken(token)
                 }
             }
-            return streamed.toString().ifBlank { "I've processed your request." }
+            return GeminiResult(
+                text = streamed.toString().ifBlank { "I've processed your request." },
+                promptTokens = streamUsage?.promptTokenCount ?: 0,
+                completionTokens = streamUsage?.candidatesTokenCount ?: 0,
+            )
         }
 
+        var promptTokens = 0
+        var completionTokens = 0
         var response = chat.sendMessage(userContent)
+        response.usageMetadata?.let {
+            promptTokens += it.promptTokenCount
+            completionTokens += it.candidatesTokenCount
+        }
 
         var steps = 0
         while (steps < 6) {
@@ -786,7 +808,7 @@ class AssistantAgent(
             // Risky tool calls are converted to ACTION lines and returned to
             // ChatViewModel, where the user must explicitly confirm them.
             ActionPolicy.actionFromFunction(functionCall.name, functionCall.args)?.let { actionLine ->
-                return actionLine
+                return GeminiResult(actionLine, promptTokens, completionTokens)
             }
 
             val result = when (functionCall.name) {
@@ -811,7 +833,11 @@ class AssistantAgent(
                 "set_brightness" -> actionManager.setBrightness(functionCall.args["level"]?.toIntOrNull() ?: 50)
                 "search_web" -> actionManager.openUrl("https://www.google.com/search?q=${functionCall.args["query"] ?: ""}")
                 "media_control" -> actionManager.mediaControl(functionCall.args["action"] ?: "PLAY")
-                "fill_from_vault" -> return "TRIGGER_VAULT_FILL:${functionCall.args["label"] ?: ""}"
+                "fill_from_vault" -> return GeminiResult(
+                    "TRIGGER_VAULT_FILL:${functionCall.args["label"] ?: ""}",
+                    promptTokens,
+                    completionTokens,
+                )
                 else -> "Unknown function"
             }
 
@@ -833,9 +859,17 @@ class AssistantAgent(
                     part(FunctionResponsePart(functionCall.name, JSONObject().apply { put("result", result) }))
                 }
             )
+            response.usageMetadata?.let {
+                promptTokens += it.promptTokenCount
+                completionTokens += it.candidatesTokenCount
+            }
         }
 
-        return response.text ?: "I've processed your request."
+        return GeminiResult(
+            text = response.text ?: "I've processed your request.",
+            promptTokens = promptTokens,
+            completionTokens = completionTokens,
+        )
     }
 
     private fun decodeUriToBitmap(context: Context, uri: Uri): Bitmap? {

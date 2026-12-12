@@ -90,9 +90,12 @@ Pocket separates conversation from device control:
 - Screen reads return a compact graph (`[n7] Button "Send" viewId=…`) with
   stable snapshot IDs; taps prefer `CLICK_NODE <id>` (confirmation-gated like
   other taps) over coordinates.
-- Local AI telemetry records provider, model, intent, timings, token
-  estimates, fallback, and tool success only — never message or screen
-  content.
+- Local AI telemetry records provider, model, intent, timings, token counts,
+  fallback, and tool success only — never message or screen content. Groq usage
+  and Gemini `usageMetadata` are used when reported, with local estimates as a
+  fallback. Debug builds log the aggregate summary under the `PocketAI` logcat
+  tag, so cache hits (`cached` vs `prompt`) and first-token latency can be
+  verified on a device without exposing prompts.
 
 Action and tool paths remain non-streaming so tool results and confirmations
 can be validated before anything is shown as completed. Streaming is limited to
