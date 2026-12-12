@@ -119,6 +119,11 @@ class PhoneActionManager(private val context: Context) {
         return if (success) "Tapping '$text'..." else "I couldn't see '$text' on screen."
     }
 
+    fun clickNode(id: String): String {
+        val success = getService()?.clickNodeById(id) ?: false
+        return if (success) "Tapping screen element $id..." else "I couldn't tap screen element '$id' from the last screen read."
+    }
+
     fun clickCoords(x: Int, y: Int): String {
         val success = getService()?.clickCoords(x, y) ?: false
         return if (success) "Clicking at ($x, $y)..." else "Failed to click at coordinates."

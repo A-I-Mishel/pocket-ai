@@ -25,6 +25,7 @@ class ActionPolicyTest {
             "ACTION: CALL 5551234567",
             "ACTION: SMS 5551234567 | hello",
             "ACTION: OPEN_URL https://example.com",
+            "ACTION: CLICK_NODE n7",
             "ACTION: CLICK_TEXT Send",
             "ACTION: CLICK_COORDS 100 200",
             "ACTION: TYPE_TEXT secret",
@@ -80,6 +81,14 @@ class ActionPolicyTest {
         assertEquals(
             "ACTION: CLICK_COORDS 10 20",
             ActionPolicy.actionFromFunction("click_coords", mapOf("x" to "10", "y" to "20"))
+        )
+        assertEquals(
+            "ACTION: CLICK_NODE n7",
+            ActionPolicy.actionFromFunction("click_node", mapOf("id" to "n7"))
+        )
+        assertEquals(
+            "Tap screen element n7.",
+            ActionPolicy.describe("ACTION: CLICK_NODE n7")
         )
         assertEquals(
             "ACTION: PASTE",

@@ -41,6 +41,10 @@ class CommandInterpreter(private val actionManager: PhoneActionManager) {
                 actionManager.mediaControl(action)
             }
             response.startsWith("ACTION: SCREENSHOT", ignoreCase = true) -> actionManager.takeScreenshot()
+            response.startsWith("ACTION: CLICK_NODE", ignoreCase = true) -> {
+                val id = response.substringAfter("ACTION: CLICK_NODE").trim().split(" ").firstOrNull().orEmpty()
+                actionManager.clickNode(id)
+            }
             response.startsWith("ACTION: CLICK_TEXT", ignoreCase = true) -> {
                 val text = response.substringAfter("ACTION: CLICK_TEXT").trim()
                 actionManager.clickText(text)

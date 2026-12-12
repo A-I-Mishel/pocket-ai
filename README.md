@@ -70,6 +70,9 @@ Pocket separates conversation from device control:
   caches model clients per model, key, intent, and tool set.
 - The verbatim history window is eight messages; memory injection selects
   only query-relevant facts/rules (plus recent moods for chat).
+- Screen reads return a compact graph (`[n7] Button "Send" viewId=…`) with
+  stable snapshot IDs; taps prefer `CLICK_NODE <id>` (confirmation-gated like
+  other taps) over coordinates.
 - Local AI telemetry records provider, model, intent, timings, token
   estimates, fallback, and tool success only — never message or screen
   content.
@@ -79,8 +82,8 @@ can be validated before anything is shown as completed.
 
 ### AI routing evaluation
 
-`app/src/test/resources/ai_eval_cases.json` is the v1 golden dataset (55
-routing cases + 12 confirmation-policy cases). `AiEvalHarnessTest` scores
+`app/src/test/resources/ai_eval_cases.json` is the v1 golden dataset (56
+routing cases + 13 confirmation-policy cases). `AiEvalHarnessTest` scores
 intent classification, tool-subset routing, local command matching, prompt
 mode/caps, and confirmation policy, enforces thresholds in CI, and writes
 `build/reports/ai-eval/ai-eval-report.{json,md}`. Current v1 result: **1.000**

@@ -78,6 +78,11 @@ class AssistantAgent(
                 parameters = listOf(Schema.str("text", "The exact text or content description of the element to click."))
             ),
             defineFunction(
+                name = "click_node",
+                description = "Click a screen element by the node ID from the most recent get_screen_info graph (for example n7). Prefer this over click_element when an ID is available.",
+                parameters = listOf(Schema.str("id", "The graph node ID to click, such as n7."))
+            ),
+            defineFunction(
                 name = "type_text",
                 description = "Type text into the currently focused input field.",
                 parameters = listOf(Schema.str("text", "The text to type."))
@@ -545,6 +550,7 @@ class AssistantAgent(
 
             val result = when (functionCall.name) {
                 "get_screen_info" -> actionManager.getScreen()
+                "click_node" -> actionManager.clickNode(functionCall.args["id"] ?: "")
                 "go_home" -> actionManager.goHome()
                 "open_app" -> actionManager.openApp(functionCall.args["app_name"] ?: "")
                 "copy_text" -> actionManager.copyToClipboard(functionCall.args["text"] ?: "")

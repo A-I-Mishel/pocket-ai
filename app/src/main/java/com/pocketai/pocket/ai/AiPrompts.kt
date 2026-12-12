@@ -40,7 +40,7 @@ object IntentRouter {
 
 object ToolRouter {
     private val screenTools = setOf(
-        "get_screen_info", "click_element", "type_text", "click_coords", "scroll",
+        "get_screen_info", "click_node", "click_element", "type_text", "click_coords", "scroll",
         "take_screenshot", "go_home", "go_back",
     )
     private val appTools = setOf("open_app", "open_url", "search_web", "get_notifications")

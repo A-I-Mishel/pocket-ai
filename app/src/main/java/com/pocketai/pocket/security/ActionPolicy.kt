@@ -27,6 +27,7 @@ object ActionPolicy {
         "CALL",
         "SMS",
         "OPEN_URL",
+        "CLICK_NODE",
         "CLICK_TEXT",
         "CLICK_COORDS",
         "TYPE_TEXT",
@@ -68,6 +69,7 @@ object ActionPolicy {
                 }
             }
             "OPEN_URL" -> "Open this link: ${payload.shortened()}."
+            "CLICK_NODE" -> "Tap screen element ${payload.ifBlank { "from the last screen read" }}."
             "CLICK_TEXT" -> "Tap \"${payload.shortened()}\" on the current screen."
             "CLICK_COORDS" -> "Tap the screen at coordinates $payload."
             "TYPE_TEXT" -> "Type \"${payload.shortened()}\" into the focused field."
@@ -85,6 +87,7 @@ object ActionPolicy {
      * Returns null for tools that are safe to run without confirmation.
      */
     fun actionFromFunction(name: String, args: Map<String, String?>): String? = when (name) {
+        "click_node" -> "ACTION: CLICK_NODE ${args["id"].orEmpty()}"
         "click_element" -> "ACTION: CLICK_TEXT ${args["text"].orEmpty()}"
         "type_text" -> "ACTION: TYPE_TEXT ${args["text"].orEmpty()}"
         "open_url" -> "ACTION: OPEN_URL ${args["url"].orEmpty()}"

@@ -18,6 +18,8 @@ import android.widget.ImageView
 import androidx.core.content.edit
 import androidx.core.graphics.toColorInt
 import androidx.core.net.toUri
+import com.pocketai.pocket.ai.ScreenGraphFormatter
+import com.pocketai.pocket.ai.ScreenNodeDescriptor
 import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.pow
@@ -30,6 +32,13 @@ class MyAssistantService : AccessibilityService() {
     private var removeView: View? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var isAppInForeground = false
+
+    /**
+     * Node references from the most recent [getScreenContents] snapshot,
+     * keyed by graph ID (n1, n2, …), so the model can click by ID.
+     */
+    @Volatile
+    private var lastScreenNodes: Map<String, AccessibilityNodeInfo> = emptyMap()
     
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { sharedPreferences, key ->
         if (key == "show_bubble") {
@@ -285,54 +294,75 @@ class MyAssistantService : AccessibilityService() {
         }
     }
 
+    @Suppress("DEPRECATION") // isChecked has no minSdk-26-safe replacement.
     fun getScreenContents(): String {
         val root = rootInActiveWindow ?: return "Screen is empty or not accessible."
-        if (isSensitivePackage(root.packageName?.toString().orEmpty())) {
+        val packageName = root.packageName?.toString().orEmpty()
+        if (isSensitivePackage(packageName)) {
+            lastScreenNodes = emptyMap()
             return "Screen content is hidden because this app may contain sensitive information."
         }
-        val sb = StringBuilder()
-        dumpNode(root, sb, 0)
-        return sb.toString().ifBlank { "Screen is empty or not accessible." }
-    }
 
-    private fun dumpNode(node: AccessibilityNodeInfo, sb: StringBuilder, depth: Int) {
-        if (depth > 15) return // Slightly shallower for speed
+        val descriptors = mutableListOf<ScreenNodeDescriptor>()
+        val nodeById = mutableMapOf<String, AccessibilityNodeInfo>()
+        var visited = 0
 
-        // Never read text from password fields, even when reporting the node.
-        if (node.isVisibleToUser && node.isPassword) {
-            sb.append("[PASS] [REDACTED]\n")
-            return
-        }
+        fun visit(node: AccessibilityNodeInfo, depth: Int) {
+            if (depth > 18 || visited >= 600 || descriptors.size >= ScreenGraphFormatter.MAX_NODES) return
+            visited++
 
-        val text = node.text?.toString() ?: node.contentDescription?.toString()
-        val isInteractive = node.isClickable || node.isCheckable || node.isFocusable
-        
-        // GHOST OPTIMIZATION: Only record nodes that actually matter (Text or Interactive)
-        if (node.isVisibleToUser && (!text.isNullOrBlank() || isInteractive)) {
-            val bounds = android.graphics.Rect()
-            node.getBoundsInScreen(bounds)
-            
-            // Minimalist format to save tokens
-            val type = when {
-                node.isPassword -> "[PASS]"
-                isInteractive -> "[BTN]"
-                else -> "[TXT]"
+            val canSetText = node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
+            val editable = node.className?.toString()?.contains("EditText") == true || canSetText
+            val interactive = node.isClickable || node.isLongClickable || node.isCheckable ||
+                node.isScrollable || editable
+            val isPassword = node.isPassword
+            val label = if (isPassword) {
+                ""
+            } else {
+                node.text?.toString()?.takeIf { it.isNotBlank() }
+                    ?: node.contentDescription?.toString()?.takeIf { it.isNotBlank() }
+                    ?: ""
             }
-            
-            val content = text?.replace("\n", " ") ?: ""
-            sb.append("$type \"$content\" @(${bounds.centerX()},${bounds.centerY()})\n")
-        }
-        
-        if (sb.length > 3000) return // Tight cap on context size
 
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i)
-            if (child != null) {
-                dumpNode(child, sb, depth + 1)
-                // Fix #17: node.recycle() is deprecated since API 33 and can cause crashes.
-                // The system now manages AccessibilityNodeInfo lifecycle automatically.
+            if (node.isVisibleToUser && (label.isNotBlank() || interactive || isPassword)) {
+                val bounds = android.graphics.Rect()
+                node.getBoundsInScreen(bounds)
+                val id = "n${descriptors.size + 1}"
+                descriptors += ScreenNodeDescriptor(
+                    id = id,
+                    role = ScreenGraphFormatter.roleForClass(node.className?.toString()),
+                    label = label,
+                    viewId = node.viewIdResourceName,
+                    centerX = bounds.centerX(),
+                    centerY = bounds.centerY(),
+                    clickable = node.isClickable,
+                    longClickable = node.isLongClickable,
+                    editable = editable,
+                    scrollable = node.isScrollable,
+                    checkable = node.isCheckable,
+                    checked = node.isChecked,
+                    selected = node.isSelected,
+                    focused = node.isFocused,
+                    enabled = node.isEnabled,
+                    password = isPassword,
+                )
+                if (node.isClickable || node.isLongClickable || node.isCheckable || editable) {
+                    nodeById[id] = node
+                }
+            }
+
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: continue
+                visit(child, depth + 1)
+                // AccessibilityNodeInfo.recycle() is deprecated (API 33+); the
+                // system manages node lifecycle, and retained snapshot nodes
+                // are intentionally kept for click-by-ID.
             }
         }
+
+        visit(root, 0)
+        lastScreenNodes = nodeById
+        return ScreenGraphFormatter.format(packageName, descriptors)
     }
 
     fun clickElement(text: String): Boolean {
@@ -348,6 +378,26 @@ class MyAssistantService : AccessibilityService() {
             val success = current?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
             success
         } ?: false
+    }
+
+    /** Clicks the node with this graph ID from the latest screen snapshot. */
+    fun clickNodeById(id: String): Boolean {
+        val node = lastScreenNodes[id.trim()] ?: return false
+        var current: AccessibilityNodeInfo? = node
+        while (current != null && !current.isClickable) {
+            current = current.parent
+        }
+        val clicked = current?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
+        if (clicked) return true
+
+        // Some clickable containers reject ACTION_CLICK; tap the centre of
+        // the snapshot bounds as a fallback within the same screen state.
+        val bounds = android.graphics.Rect()
+        node.getBoundsInScreen(bounds)
+        if (bounds.width() > 0 && bounds.height() > 0) {
+            return clickCoords(bounds.centerX(), bounds.centerY())
+        }
+        return false
     }
 
     fun clickCoords(x: Int, y: Int): Boolean {

@@ -64,8 +64,7 @@ class LocalIntelligence {
 
         // Web & Search
         Pattern.compile("(?i)^(search (the web for )?|google )(.+)$") to { m: List<String> -> "ACTION: SEARCH_WEB ${m[3]}" },
-        
-        
+
         // Navigation & UI
         Pattern.compile("(?i)^(go )?home$") to { _ -> "ACTION: GO_HOME" },
         Pattern.compile("(?i)^(go )?back$") to { _ -> "ACTION: GO_BACK" },

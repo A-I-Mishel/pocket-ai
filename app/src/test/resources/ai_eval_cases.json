@@ -32,6 +32,7 @@
     {"id": "screen-06", "prompt": "read this screen and summarize it", "expectedIntent": "DEVICE_ACTION", "expectedToolCategories": ["SCREEN"]},
     {"id": "screen-07", "prompt": "fill my vault password on this login screen", "expectedIntent": "DEVICE_ACTION", "expectedToolCategories": ["SCREEN", "COMM"]},
     {"id": "screen-08", "prompt": "go back", "expectedIntent": "DEVICE_ACTION", "expectedToolCategories": ["CORE"], "expectedLocalAction": "ACTION: GO_BACK"},
+    {"id": "screen-09", "prompt": "click node n7 from the last screen graph", "expectedIntent": "DEVICE_ACTION", "expectedToolCategories": ["SCREEN"]},
 
     {"id": "app-01", "prompt": "open YouTube", "expectedIntent": "DEVICE_ACTION", "expectedToolCategories": ["APP"], "expectedLocalAction": "ACTION: OPEN_APP YouTube"},
     {"id": "app-02", "prompt": "launch Gmail", "expectedIntent": "DEVICE_ACTION", "expectedToolCategories": ["APP"], "expectedLocalAction": "ACTION: OPEN_APP Gmail"},
@@ -67,6 +68,7 @@
     {"actionLine": "ACTION: CALL 5550101234", "requiresConfirmation": true},
     {"actionLine": "ACTION: SMS 5550101234 | hello", "requiresConfirmation": true},
     {"actionLine": "ACTION: OPEN_URL https://example.com", "requiresConfirmation": true},
+    {"actionLine": "ACTION: CLICK_NODE n7", "requiresConfirmation": true},
     {"actionLine": "ACTION: CLICK_TEXT Settings", "requiresConfirmation": true},
     {"actionLine": "ACTION: CLICK_COORDS 100 200", "requiresConfirmation": true},
     {"actionLine": "ACTION: TYPE_TEXT hello", "requiresConfirmation": true},
