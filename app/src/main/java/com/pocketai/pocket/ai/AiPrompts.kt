@@ -83,9 +83,9 @@ object ToolRouter {
 
 object PromptBuilder {
     /**
-     * The persona asset is 11,846 chars. Leave room for the full persona, the
-     * mode rule, and up to [MAX_DYNAMIC_CHARS] of memory without ever cutting
-     * the rules that must reach the model.
+     * The chat prompt is deliberately action-free. Keep enough room for the
+     * full persona, the mode rule, and [MAX_DYNAMIC_CHARS] of memory without
+     * ever cutting the rules that must reach the model.
      */
     internal const val CHAT_PROMPT_CAP = 13_500
 
@@ -121,7 +121,7 @@ object PromptBuilder {
             }
         }
         val modeRule = when (intent) {
-            AiIntent.CHAT -> "\n\nCONVERSATION MODE: Answer in chat only. Do not emit ACTION lines, do not call device functions, and do not claim to have changed the device."
+            AiIntent.CHAT -> "\n\nCONVERSATION MODE: Answer in chat only. You have no screen or device tools in this mode. Do not emit ACTION lines, do not call device functions, and do not claim to have changed the device."
             AiIntent.DEVICE_ACTION -> "\n\nACTION MODE: If device action is required, write at most one short narration sentence followed by exactly one ACTION line. Otherwise answer normally without an ACTION line."
             AiIntent.INTERNAL -> ""
         }

@@ -25,6 +25,7 @@ import com.pocketai.pocket.auth.LoginScreen
 import com.pocketai.pocket.auth.RegisterScreen
 import com.pocketai.pocket.guardian.GuardianWorker
 import com.pocketai.pocket.ui.theme.PocketTheme
+import com.pocketai.pocket.vault.VaultTriggerParser
 import kotlinx.coroutines.launch
 import java.util.*
 import java.util.concurrent.TimeUnit
@@ -159,16 +160,17 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun triggerVaultUI(rawResponse: String, viewModel: ChatViewModel) {
-        if (rawResponse.startsWith("TRIGGER_VAULT_AUTH:")) {
-            authenticateVaultAction(rawResponse.substringAfter("TRIGGER_VAULT_AUTH:"), viewModel)
+        val trigger = VaultTriggerParser.extract(rawResponse) ?: return
+        if (trigger.startsWith("TRIGGER_VAULT_AUTH:")) {
+            authenticateVaultAction(trigger.substringAfter("TRIGGER_VAULT_AUTH:"), viewModel)
             return
         }
 
-        val isRetrieveOnly = rawResponse.startsWith("TRIGGER_VAULT_RETRIEVE:")
+        val isRetrieveOnly = trigger.startsWith("TRIGGER_VAULT_RETRIEVE:")
         val payload = if (isRetrieveOnly) {
-            rawResponse.substringAfter("TRIGGER_VAULT_RETRIEVE:")
+            trigger.substringAfter("TRIGGER_VAULT_RETRIEVE:")
         } else {
-            rawResponse.substringAfter("TRIGGER_VAULT_FILL:")
+            trigger.substringAfter("TRIGGER_VAULT_FILL:")
         }
         
         val label = payload.substringBefore("|").trim()
@@ -216,12 +218,13 @@ class MainActivity : FragmentActivity() {
             } else {
                 lifecycleScope.launch {
                     val msg = viewModel.vaultManager.handleVaultCommand("retrieve $label")
-                    if (msg.startsWith("TRIGGER_VAULT_RETRIEVE:")) {
+                    val fallbackTrigger = VaultTriggerParser.extract(msg)
+                    if (fallbackTrigger != null) {
                         // Never show internal triggers in chat. Surface the
                         // security question instead, or explain why the entry
                         // cannot be opened without biometrics.
-                        val fallbackQuestion = msg.substringAfter("|", "").trim()
-                        val fallbackLabel = msg.substringAfter("TRIGGER_VAULT_RETRIEVE:")
+                        val fallbackQuestion = fallbackTrigger.substringAfter("|", "").trim()
+                        val fallbackLabel = fallbackTrigger.substringAfter("TRIGGER_VAULT_RETRIEVE:")
                             .substringBefore("|").trim().ifBlank { label }
                         if (fallbackQuestion.isNotBlank()) {
                             viewModel.addEphemeralMessage(

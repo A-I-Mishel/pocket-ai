@@ -23,6 +23,7 @@ import com.pocketai.pocket.security.PendingAction
 import com.pocketai.pocket.vault.EncryptionManager
 import com.pocketai.pocket.vault.VaultManager
 import com.pocketai.pocket.vault.VaultRepository
+import com.pocketai.pocket.vault.VaultTriggerParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
@@ -487,11 +488,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         onVaultTrigger: (String) -> Unit,
         ephemeral: Boolean = false
     ) {
-        if (rawResponse.startsWith("TRIGGER_VAULT_FILL:") ||
-            rawResponse.startsWith("TRIGGER_VAULT_RETRIEVE:") ||
-            rawResponse.startsWith("TRIGGER_VAULT_AUTH:")
-        ) {
-            onVaultTrigger(rawResponse)
+        VaultTriggerParser.extract(rawResponse)?.let { trigger ->
+            onVaultTrigger(trigger)
             return
         }
 

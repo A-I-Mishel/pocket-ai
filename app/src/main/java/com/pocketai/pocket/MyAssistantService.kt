@@ -20,6 +20,7 @@ import androidx.core.graphics.toColorInt
 import androidx.core.net.toUri
 import com.pocketai.pocket.ai.ScreenGraphFormatter
 import com.pocketai.pocket.ai.ScreenNodeDescriptor
+import com.pocketai.pocket.phonecontrol.AppNameResolver
 import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.pow
@@ -453,6 +454,7 @@ class MyAssistantService : AccessibilityService() {
 
     fun launchApp(appName: String): Boolean {
         val pm = packageManager
+        val requestedName = AppNameResolver.canonical(appName)
         
         // Strategy 1: Direct match with commonly used apps (Instant)
         val knownApps = mapOf(
@@ -468,7 +470,7 @@ class MyAssistantService : AccessibilityService() {
             "snapchat" to "com.snapchat.android"
         )
         
-        val directPkg = knownApps[appName.lowercase()]
+        val directPkg = knownApps[requestedName.lowercase()]
         if (directPkg != null) {
             pm.getLaunchIntentForPackage(directPkg)?.let {
                 it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -484,10 +486,10 @@ class MyAssistantService : AccessibilityService() {
         
         val resolveInfos = pm.queryIntentActivities(intent, 0)
         
-        val targetPackage = resolveInfos.firstOrNull { 
-            it.loadLabel(pm).toString().equals(appName, ignoreCase = true) 
-        }?.activityInfo?.packageName ?: resolveInfos.firstOrNull { 
-            it.loadLabel(pm).toString().contains(appName, ignoreCase = true) 
+        val targetPackage = resolveInfos.firstOrNull {
+            it.loadLabel(pm).toString().equals(requestedName, ignoreCase = true)
+        }?.activityInfo?.packageName ?: resolveInfos.firstOrNull {
+            it.loadLabel(pm).toString().contains(requestedName, ignoreCase = true)
         }?.activityInfo?.packageName
         
         return targetPackage?.let { pkg ->
