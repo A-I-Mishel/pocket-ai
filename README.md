@@ -105,8 +105,8 @@ Pocket separates conversation from device control:
 
 Action and tool paths remain non-streaming so tool results and confirmations
 can be validated before anything is shown as completed. Streaming is limited to
-conversation turns, which never expose device tools; a Gemini stream that
-breaks after text is visible stops rather than replaying the turn.
+conversation turns, which never expose device tools; if a Groq or Gemini stream
+breaks after text is visible, the turn stops instead of replaying it.
 
 ### AI routing evaluation
 

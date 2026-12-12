@@ -525,7 +525,10 @@ class AssistantAgent(
                     if (actionExecuted) {
                         return "I stopped after completing part of that action because the AI timed out. Check the screen before trying again."
                     }
-                    if (emittedToken) break
+                    if (emittedToken) {
+                        interruptedAfterTokens = true
+                        break
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -572,12 +575,21 @@ class AssistantAgent(
                     if (actionExecuted) {
                         return "I hit a snag after completing part of that action, so I stopped to avoid repeating it. Please check the screen."
                     }
-                    if (emittedToken) break
+                    if (emittedToken) {
+                        // Partial text is already visible; falling through to
+                        // Gemini would append a second answer.
+                        interruptedAfterTokens = true
+                        break
+                    }
                     // An invalid Groq key will fail every model; go straight
                     // to the independent Gemini keys.
                     if (AiProviderErrors.isAuthFailure(e)) break
                 }
             }
+        }
+
+        if (interruptedAfterTokens) {
+            return "The AI response was interrupted. Please try again."
         }
 
         // Gemini fallback with key rotation and preserved turnHistory.
