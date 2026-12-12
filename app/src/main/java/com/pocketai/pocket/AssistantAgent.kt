@@ -685,13 +685,17 @@ class AssistantAgent(
         }
 
         val waitMs = AiProviderHealth.shortestRemainingMs()
-        if (waitMs <= 0L && !sawRateLimit) {
-            return "AI is unavailable right now. Check your connection and try again - device actions still work offline."
-        }
         val waitText = when {
             waitMs <= 0L -> "a moment"
             waitMs < 60_000L -> "${(waitMs + 999L) / 1000L}s"
             else -> "${(waitMs + 59_999L) / 60_000L} min"
+        }
+        if (!sawRateLimit) {
+            return if (waitMs <= 0L) {
+                "AI is unavailable right now. Check your connection and try again - device actions still work offline."
+            } else {
+                "AI providers are having trouble right now. Try again in about $waitText - device actions still work offline."
+            }
         }
         return "Free-tier AI limit reached. Try again in about $waitText - device actions still work offline."
     }
