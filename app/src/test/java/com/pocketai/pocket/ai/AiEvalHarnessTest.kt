@@ -144,7 +144,8 @@ class AiEvalHarnessTest {
             )
             val promptOk = when (predictedIntent) {
                 AiIntent.CHAT -> builtPrompt.startsWith("BASE_PROMPT") &&
-                    "CONVERSATION MODE" in builtPrompt && "ACTION MODE" !in builtPrompt && builtPrompt.length <= 9_000
+                    "CONVERSATION MODE" in builtPrompt && "ACTION MODE" !in builtPrompt &&
+                    builtPrompt.length <= PromptBuilder.CHAT_PROMPT_CAP
                 AiIntent.DEVICE_ACTION -> builtPrompt.startsWith("BASE_PROMPT") &&
                     "ACTION MODE" in builtPrompt && builtPrompt.length <= 6_000
                 AiIntent.INTERNAL -> builtPrompt.startsWith("BASE_PROMPT") && builtPrompt.length <= 2_000

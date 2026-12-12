@@ -54,7 +54,7 @@ class AssistantAgent(
         const val GEMINI_MODEL_COOLDOWN_MS = 20_000L
         const val GEMINI_KEY_COOLDOWN_MS = 10 * 60_000L
         const val RETIRED_MODEL_COOLDOWN_MS = 10 * 60_000L
-        val GEMINI_MODEL_LADDER = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
+        val GEMINI_CHAT_MODEL_LADDER = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
     }
 
     /**
@@ -73,6 +73,18 @@ class AssistantAgent(
             GroqRepository.LIGHTWEIGHT_TEXT_MODEL,
             GroqRepository.DEFAULT_TEXT_MODEL,
         )
+    }
+
+    /**
+     * Flash-Lite answers the real action prompt correctly in about a second;
+     * Flash's thinking mode took 75.5s on the same request, close to the 75s
+     * attempt timeout. Actions therefore try Lite first, while chat and vision
+     * keep the more capable Flash tier as the primary fallback.
+     */
+    private fun geminiModelLadder(intent: AiIntent): List<String> = when (intent) {
+        AiIntent.DEVICE_ACTION ->
+            listOf("gemini-3.5-flash-lite", "gemini-3.8-flash")
+        else -> GEMINI_CHAT_MODEL_LADDER
     }
 
     /**
@@ -597,7 +609,7 @@ class AssistantAgent(
         // A total deadline prevents a dead endpoint from holding the turn for
         // minutes when several keys are configured.
         val geminiDeadlineNanos = System.nanoTime() + GEMINI_TOTAL_BUDGET_MS * 1_000_000
-        geminiModels@ for (modelName in GEMINI_MODEL_LADDER) {
+        geminiModels@ for (modelName in geminiModelLadder(intent)) {
             // Try every available key for each model before giving up.
             for (keyIndex in geminiApiKeys.indices) {
                 if (System.nanoTime() >= geminiDeadlineNanos) break@geminiModels

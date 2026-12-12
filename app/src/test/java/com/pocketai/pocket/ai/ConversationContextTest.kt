@@ -67,6 +67,37 @@ class ConversationContextTest {
     }
 
     @Test
+    fun fullPersonaStillLeavesRoomForEarlierConversation() {
+        val system = "S".repeat(PromptBuilder.CHAT_PROMPT_CAP)
+        val summary = "[EARLIER CONVERSATION SUMMARY]\nUser: remember the plan\n[END]"
+        val combined = ConversationContextBuilder.withSummary(system, summary)
+
+        assertTrue(combined.startsWith(system))
+        assertTrue(combined.contains("remember the plan"))
+        assertTrue(combined.length <= ConversationContextBuilder.SYSTEM_MAX_TOKENS * 4)
+        assertTrue(
+            ConversationContextBuilder.SYSTEM_MAX_TOKENS +
+                ConversationContextBuilder.HISTORY_MAX_TOKENS +
+                ConversationContextBuilder.SUMMARY_MAX_TOKENS +
+                ConversationContextBuilder.CURRENT_MAX_TOKENS <=
+                ConversationContextBuilder.TOTAL_INPUT_BUDGET_TOKENS
+        )
+    }
+
+    @Test
+    fun longSummaryKeepsItsClosingTrustMarker() {
+        val system = "S".repeat(PromptBuilder.CHAT_PROMPT_CAP)
+        val summary = "[EARLIER CONVERSATION SUMMARY]\n" +
+            ("User: " + "u".repeat(200) + "\n").repeat(8) +
+            "[END EARLIER CONVERSATION SUMMARY]"
+        val combined = ConversationContextBuilder.withSummary(system, summary)
+
+        assertTrue(combined.startsWith(system))
+        assertTrue(combined.endsWith("[END EARLIER CONVERSATION SUMMARY]"))
+        assertTrue(combined.length <= ConversationContextBuilder.SYSTEM_MAX_TOKENS * 4)
+    }
+
+    @Test
     fun blankTurnsAreIgnored() {
         val plan = ConversationContextBuilder.plan(
             listOf(turn("user", "   "), turn("assistant", "real answer")),

@@ -28,8 +28,11 @@ data class ConversationContextPlan(
 }
 
 object ConversationContextBuilder {
-    const val TOTAL_INPUT_BUDGET_TOKENS = 7_000
-    const val SYSTEM_MAX_TOKENS = 2_600
+    const val TOTAL_INPUT_BUDGET_TOKENS = 7_500
+    // The full persona, mode rule, and memory fit in 13,500 chars. This larger
+    // system budget leaves room for the earlier-conversation digest instead of
+    // silently dropping it once the persona is sent whole.
+    const val SYSTEM_MAX_TOKENS = 3_700
     const val HISTORY_MAX_TOKENS = 1_600
     const val SUMMARY_MAX_TOKENS = 350
     const val CURRENT_MAX_TOKENS = 1_800
@@ -80,10 +83,21 @@ object ConversationContextBuilder {
     fun withSummary(systemInstruction: String, summary: String): String {
         if (summary.isBlank()) return systemInstruction
         val systemCharBudget = SYSTEM_MAX_TOKENS * 4
-        val available = (systemCharBudget - systemInstruction.length).coerceAtLeast(0)
+        val separator = "\n\n"
+        val available = (systemCharBudget - systemInstruction.length - separator.length).coerceAtLeast(0)
         if (available <= 0) return systemInstruction
-        val boundedSummary = if (summary.length > available) summary.take(available) else summary
-        return systemInstruction + "\n\n" + boundedSummary
+        val boundedSummary = if (summary.length <= available) {
+            summary
+        } else if (available < 16) {
+            summary.take(available)
+        } else {
+            // Keep the closing untrusted-data marker even when the digest is
+            // longer than the remaining system budget.
+            val headChars = available * 2 / 3
+            val tailChars = available - headChars - 1
+            summary.take(headChars) + "…" + summary.takeLast(tailChars)
+        }
+        return systemInstruction + separator + boundedSummary
     }
 
     private fun digest(olderTurns: List<ContextTurn>): String {

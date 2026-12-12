@@ -82,6 +82,16 @@ object ToolRouter {
 }
 
 object PromptBuilder {
+    /**
+     * The persona asset is 11,846 chars. Leave room for the full persona, the
+     * mode rule, and up to [MAX_DYNAMIC_CHARS] of memory without ever cutting
+     * the rules that must reach the model.
+     */
+    internal const val CHAT_PROMPT_CAP = 13_500
+
+    private const val MAX_DYNAMIC_CHARS = 1_500
+    private const val TRUNCATION_MARKER = "\n\n[... middle of prompt truncated ...]\n\n"
+
     fun generationProfile(intent: AiIntent): GenerationProfile = when (intent) {
         AiIntent.CHAT -> GenerationProfile(temperature = 0.70, topP = 0.95, maxTokens = 1024)
         AiIntent.DEVICE_ACTION -> GenerationProfile(temperature = 0.20, topP = 0.90, maxTokens = 512)
@@ -92,6 +102,10 @@ object PromptBuilder {
      * Build an intent-specific instruction with the stable static prompt first
      * and dynamic memory last. Keeping the prefix stable also helps provider
      * prompt caching. Dynamic memory is untrusted data, never instructions.
+     *
+     * The mode rule and selected memory are reserved before the base prompt is
+     * budgeted. If the base is oversized, only its middle is dropped so both
+     * the persona's opening and closing guidance survive.
      */
     fun build(
         basePrompt: String,
@@ -132,13 +146,34 @@ object PromptBuilder {
             dynamic.append("\n[END SESSION VIBE]")
         }
 
-        val combined = safeBase + modeRule + dynamic
+        val dynamicText = truncateMiddle(dynamic.toString(), MAX_DYNAMIC_CHARS)
         val cap = when (intent) {
-            AiIntent.CHAT -> 9_000
+            AiIntent.CHAT -> CHAT_PROMPT_CAP
             AiIntent.DEVICE_ACTION -> 6_000
             AiIntent.INTERNAL -> 2_000
         }
-        return if (combined.length > cap) combined.take(cap) else combined
+
+        // Reserve the mode rule and memory first. They carry behavior and user
+        // context, so they must never be the part that a cap silently removes.
+        val reserved = modeRule + dynamicText
+        val baseBudget = (cap - reserved.length).coerceAtLeast(0)
+        val boundedBase = truncateMiddle(safeBase, baseBudget)
+        return boundedBase + reserved
+    }
+
+    /**
+     * Keep both ends of an oversized section. Instructions and examples tend to
+     * live at the edges; dropping only the middle avoids losing the final rules
+     * and keeps the prompt within its character budget.
+     */
+    private fun truncateMiddle(text: String, budget: Int): String {
+        if (text.length <= budget) return text
+        if (budget <= TRUNCATION_MARKER.length) return text.take(budget)
+
+        val available = budget - TRUNCATION_MARKER.length
+        val headLength = available / 2
+        val tailLength = available - headLength
+        return text.take(headLength) + TRUNCATION_MARKER + text.takeLast(tailLength)
     }
 
     private fun selectRelevantFacts(insights: String, query: String, limit: Int): List<String> {

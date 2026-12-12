@@ -1,14 +1,15 @@
 # AI quality measurements
 
 These are live, free-tier measurements taken from a developer machine against
-the real Groq API. They exist so latency and routing claims in the README are
-traceable. They are samples, not benchmarks: free-tier latency varies with
-queueing, and no chat-answer quality score is claimed here.
+the real Groq and Gemini APIs. They exist so latency and routing claims in the
+README are traceable. They are samples, not benchmarks: free-tier latency
+varies with queueing, and no chat-answer quality score is claimed here.
 
 ## Environment
 
 - Date: 2026-12-12
-- Provider: Groq free tier (`https://api.groq.com/openai/v1`)
+- Providers: Groq free tier (`https://api.groq.com/openai/v1`) and Gemini API
+  (`https://generativelanguage.googleapis.com/v1beta`)
 - Prompts: the repository's real `system_prompt.txt` (11,846 chars) and
   `action_prompt.txt`, read as UTF-8
 - Keys: read from `local.properties` in memory; values never printed or logged
@@ -55,6 +56,45 @@ prompt, `temperature=0.2`, `max_tokens=512`, and `reasoning_effort=low`:
 first step is deliberate for click/type requests: the app provides the screen
 graph after `GET_SCREEN`, then the agent loop continues.
 
+## Gemini fallback
+
+The real action prompt with "Turn on the flashlight", `temperature=0.2`, and
+`maxOutputTokens=512`:
+
+| Model | Latency | Prompt tokens | Completion tokens | Thoughts | Output |
+| --- | --- | --- | --- | --- | --- |
+| `gemini-3.5-flash-lite` | 1,040 ms | 624 | 12 | not reported | `ACTION: FLASHLIGHT ON` |
+| `gemini-3.8-flash` | 75,524 ms | 624 | 12 | 81 | `ACTION: FLASHLIGHT ON` |
+
+Both answers were correct, but Flash's thinking latency is close to the 75s
+per-attempt timeout. Device-action fallback therefore tries Flash-Lite first;
+chat and vision keep Flash first for capability. This is one sample per model,
+so it supports the ordering rather than a general speed claim.
+
+## Prompt budget
+
+The chat prompt previously capped the combined string at 9,000 chars with
+`take()`. The persona asset is 11,846 chars, so the model never received the
+closing personality guidance, the conversation-only rule, or injected memory.
+The builder now reserves the mode rule and memory first, budgets only the base,
+keeps both ends when truncating, and uses a 13,500-char chat cap. Unit tests
+cover a full-size persona plus memory, an oversized base with head/tail
+preservation, and room for the earlier-conversation summary.
+
+## Chat spot checks
+
+Two synthetic chat turns used the full persona plus the conversation-only rule
+on `openai/gpt-oss-120b`, with no memory block:
+
+| Prompt | Latency | Prompt tokens | Completion tokens | Result |
+| --- | --- | --- | --- | --- |
+| Tired after a six-hour bug hunt; asked for a human response | 1,020 ms | 2,882 | 149 | In-character, humorous, asked a follow-up; no `ACTION:` |
+| Explain race conditions plus one Android mitigation in <120 words | 1,049 ms | 2,875 | 188 | Technically correct, 88 words; no `ACTION:` |
+
+This is a spot check of prompt readiness and instruction following, not a
+quality benchmark. It confirms the persona tail and conversation-only rule were
+actually present after the prompt-budget fix.
+
 ## Prompt caching
 
 The same 2,805-token request was sent twice, 65 seconds apart:
@@ -71,11 +111,12 @@ provider returns it and otherwise reports zero rather than guessing.
 
 ## What is not measured
 
-- Gemini live calls (the fallback path is compiled and CI-verified but not
-  exercised with a real key here).
-- Chat answer quality; the golden harness covers deterministic routing only.
+- Broad chat answer quality; only two synthetic spot checks are recorded above,
+  and the golden harness covers deterministic routing only.
 - Multi-step action success end-to-end on a device.
 - Token-per-minute behavior under sustained multi-message bursts.
+- Repeated Gemini samples (the action ordering above is based on one request
+  per model).
 
 Re-run the API checks only on a machine with keys configured, and keep prompts
 synthetic; do not paste user chats into measurement scripts.

@@ -52,7 +52,49 @@ class AiPromptsTest {
         assertTrue(prompt.contains("CONVERSATION MODE"))
         assertTrue(prompt.contains("Kotlin Android development"))
         assertTrue(prompt.indexOf("Kotlin Android development") > prompt.indexOf("BEGIN USER MEMORY"))
-        assertTrue(prompt.length <= 9_000)
+        assertTrue(prompt.length <= PromptBuilder.CHAT_PROMPT_CAP)
+    }
+
+    @Test
+    fun fullPersonaAndMemorySurviveTheChatBudget() {
+        val persona = "PERSONA_START\n" + "p".repeat(11_700) + "\nPERSONA_END"
+        val insights = buildString {
+            repeat(8) { appendLine("Fact: preference $it " + "d".repeat(120)) }
+        }
+        val prompt = PromptBuilder.build(
+            basePrompt = persona,
+            insights = insights,
+            moodSummaries = "Vibe: focused and a little tired",
+            query = "keep this preference in mind",
+            intent = AiIntent.CHAT,
+        )
+
+        assertTrue(prompt.startsWith("PERSONA_START"))
+        assertTrue(prompt.contains("PERSONA_END"))
+        assertTrue(prompt.contains("CONVERSATION MODE"))
+        assertTrue(prompt.contains("preference"))
+        assertTrue(prompt.contains("BEGIN SESSION VIBE"))
+        assertTrue("truncated" !in prompt)
+        assertTrue(prompt.length <= PromptBuilder.CHAT_PROMPT_CAP)
+    }
+
+    @Test
+    fun oversizedBaseKeepsItsHeadTailAndReservedRules() {
+        val base = "HEAD_MARKER\n" + "x".repeat(20_000) + "\nTAIL_MARKER"
+        val prompt = PromptBuilder.build(
+            basePrompt = base,
+            insights = "Fact: user likes Kotlin Android development",
+            moodSummaries = "",
+            query = "Kotlin Android development",
+            intent = AiIntent.CHAT,
+        )
+
+        assertTrue(prompt.startsWith("HEAD_MARKER"))
+        assertTrue(prompt.contains("TAIL_MARKER"))
+        assertTrue(prompt.indexOf("TAIL_MARKER") < prompt.indexOf("CONVERSATION MODE"))
+        assertTrue(prompt.contains("middle of prompt truncated"))
+        assertTrue(prompt.contains("Kotlin Android development"))
+        assertTrue(prompt.length <= PromptBuilder.CHAT_PROMPT_CAP)
     }
 
     @Test

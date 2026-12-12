@@ -70,7 +70,8 @@ Pocket separates conversation from device control:
 - Chat turns use a free-tier ladder: `openai/gpt-oss-120b` →
   `openai/gpt-oss-20b` → `qwen/qwen3.8-27b`, then Gemini Flash → Flash-Lite.
   Device actions use the two gpt-oss models before Gemini's real function
-  calling. Each Groq model has its own free quota.
+  calling, and try Flash-Lite before Flash (one measured action took 1.0s on
+  Lite vs 75.5s on Flash). Each Groq model has its own free quota.
 - A 429 marks only that model/key as cooling down and falls over immediately;
   the app never sleeps through a provider `Retry-After`. Timeouts are bounded
   (60s per Groq call, 30s per completion, 75s per Gemini attempt, 100s total
@@ -80,6 +81,10 @@ Pocket separates conversation from device control:
   cached-token detail when the API returns it; current free-tier responses omit
   that field, so cache benefit is judged by repeated-prompt latency (one local
   sample: 1,309 ms → 389 ms on an identical 2,805-token prompt).
+- Chat instructions reserve the mode rule and selected memory before budgeting
+  the base prompt, so the full 11,846-char persona is normally sent whole. An
+  oversized base loses only its middle (head and tail are kept), and the chat
+  cap is 13,500 chars.
 - Device-action and memory-extraction turns send `reasoning_effort: "low"` to
   gpt-oss models (qwen is excluded; chat keeps the provider default). One local
   sample cut action latency 803 → 475 ms and completion tokens 56 → 30 with
@@ -87,7 +92,7 @@ Pocket separates conversation from device control:
 - Gemini fallback receives only the tool subset routed for the request and
   caches model clients per model, key, intent, and tool set (replacing entries
   when dynamic instructions change, rather than leaking one model per turn).
-- Context is budgeted per section (7,000 estimated input tokens total):
+- Context is budgeted per section (7,500 estimated input tokens total):
   recent turns verbatim within a 1,600-token history budget, older turns in
   the lookback window as an extractive digest appended to the instructions,
   and long current prompts truncated while preserving the user's request at
