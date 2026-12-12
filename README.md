@@ -57,6 +57,26 @@ The release build enables R8 and resource shrinking. Current release APK is
 about 5.8 MiB. GitHub Actions (`.github/workflows/android.yml`) runs lint,
 unit tests, connected tests, and the release bundle on every push.
 
+## AI pipeline
+
+Pocket separates conversation from device control:
+
+- **Chat turns** use the persona prompt, stream tokens from Groq as they
+  arrive, and are instructed not to emit device actions.
+- **Device-action turns** use the shorter `assets/action_prompt.txt`, lower
+  temperature (0.20), a 512-token output cap, and at most four agent steps.
+- Internal memory extraction uses temperature 0.10 and a 384-token cap.
+- Gemini fallback receives only the tool subset routed for the request and
+  caches model clients per model, key, intent, and tool set.
+- The verbatim history window is eight messages; memory injection selects
+  only query-relevant facts/rules (plus recent moods for chat).
+- Local AI telemetry records provider, model, intent, timings, token
+  estimates, fallback, and tool success only — never message or screen
+  content.
+
+Action and vision paths remain non-streaming so tool results and confirmations
+can be validated before anything is shown as completed.
+
 ## Privacy and security
 
 - Accessibility and "display over other apps" are optional; chat works

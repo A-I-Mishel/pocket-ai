@@ -21,7 +21,11 @@ data class GroqRequest(
     @SerializedName("temperature")
     val temperature: Double = 1.0,
     @SerializedName("top_p")
-    val topP: Double = 0.95
+    val topP: Double = 0.95,
+    @SerializedName("max_tokens")
+    val maxTokens: Int? = null,
+    @SerializedName("stream")
+    val stream: Boolean = false,
 )
 
 data class GroqMessage(
@@ -33,7 +37,18 @@ data class GroqMessage(
 
 data class GroqResponse(
     @SerializedName("choices")
-    val choices: List<Choice>
+    val choices: List<Choice>,
+    @SerializedName("usage")
+    val usage: GroqUsage? = null,
+)
+
+data class GroqUsage(
+    @SerializedName("prompt_tokens")
+    val promptTokens: Int? = null,
+    @SerializedName("completion_tokens")
+    val completionTokens: Int? = null,
+    @SerializedName("total_tokens")
+    val totalTokens: Int? = null,
 )
 
 data class Choice(

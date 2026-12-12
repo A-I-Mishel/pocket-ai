@@ -26,7 +26,8 @@ class PocketApp : Application() {
             geminiApiKeys,
             groqApiKey,
             getSystemPrompt(),
-            memoryManager
+            memoryManager,
+            getActionPrompt(),
         )
     }
 
@@ -35,6 +36,14 @@ class PocketApp : Application() {
             assets.open("system_prompt.txt").bufferedReader().use { it.readText() }
         } catch (_: Exception) {
             "You are Pocket, a helpful AI assistant."
+        }
+    }
+
+    private fun getActionPrompt(): String {
+        return try {
+            assets.open("action_prompt.txt").bufferedReader().use { it.readText() }
+        } catch (_: Exception) {
+            ""
         }
     }
 }

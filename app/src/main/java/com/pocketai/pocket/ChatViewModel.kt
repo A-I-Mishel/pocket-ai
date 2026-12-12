@@ -339,6 +339,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             addMessage(command, isUser = true, imageUri = imageUri)
         }
         isThinking = true
+        var streamingPlaceholderTimestamp: Long? = null
 
         viewModelScope.launch {
             try {
@@ -387,16 +388,58 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
                 val enrichedCommand = contextHeader + "\n" + (if (screenText.isNotBlank()) screenText + command else command)
 
+                val onToken: (suspend (String) -> Unit)? = if (imageUri == null) {
+                    { token ->
+                        withContext(Dispatchers.Main) {
+                            val timestamp = streamingPlaceholderTimestamp
+                                ?: System.currentTimeMillis().also { streamingPlaceholderTimestamp = it }
+                            val index = messages.indexOfFirst {
+                                it.timestamp == timestamp && it.isEphemeral && !it.isUser
+                            }
+                            if (index >= 0) {
+                                val current = messages[index]
+                                messages[index] = current.copy(text = current.text + token)
+                            } else {
+                                messages.add(
+                                    Message(
+                                        text = token,
+                                        isUser = false,
+                                        timestamp = timestamp,
+                                        isEphemeral = true,
+                                    )
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    null
+                }
+
                 val rawResponse = assistantAgent.processUserCommand(
                     context,
                     enrichedCommand,
                     imageUri,
                     originalPrompt = command,
-                    history = messages.filterNot { it.isEphemeral }.dropLast(1)
+                    history = messages.filterNot { it.isEphemeral }.dropLast(1),
+                    onToken = onToken,
                 )
+
+                streamingPlaceholderTimestamp?.let { timestamp ->
+                    val index = messages.indexOfFirst {
+                        it.timestamp == timestamp && it.isEphemeral && !it.isUser
+                    }
+                    if (index >= 0) messages.removeAt(index)
+                    streamingPlaceholderTimestamp = null
+                }
 
                 handleRawAIResponse(rawResponse, onVaultTrigger)
             } catch (e: Exception) {
+                streamingPlaceholderTimestamp?.let { timestamp ->
+                    val index = messages.indexOfFirst {
+                        it.timestamp == timestamp && it.isEphemeral && !it.isUser
+                    }
+                    if (index >= 0) messages.removeAt(index)
+                }
                 addMessage("Error: ${e.message}", isUser = false)
             } finally {
                 isThinking = false
