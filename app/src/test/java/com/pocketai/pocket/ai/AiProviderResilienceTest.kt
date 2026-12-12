@@ -126,6 +126,23 @@ class AiProviderResilienceTest {
     }
 
     @Test
+    fun `reasoning effort is low only for structured gpt-oss turns`() {
+        assertEquals(
+            "low",
+            GroqRepository.reasoningEffortFor(AiIntent.DEVICE_ACTION, GroqRepository.DEFAULT_TEXT_MODEL),
+        )
+        assertEquals(
+            "low",
+            GroqRepository.reasoningEffortFor(AiIntent.INTERNAL, GroqRepository.LIGHTWEIGHT_TEXT_MODEL),
+        )
+        assertEquals(null, GroqRepository.reasoningEffortFor(AiIntent.CHAT, GroqRepository.DEFAULT_TEXT_MODEL))
+        assertEquals(
+            null,
+            GroqRepository.reasoningEffortFor(AiIntent.DEVICE_ACTION, GroqRepository.LAST_RESORT_TEXT_MODEL),
+        )
+    }
+
+    @Test
     fun `stream usage chunk exposes prompt completion and cached tokens`() {
         val payload = """
             {"choices":[],"usage":{"prompt_tokens":120,"completion_tokens":8,

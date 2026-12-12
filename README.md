@@ -76,8 +76,14 @@ Pocket separates conversation from device control:
   (60s per Groq call, 30s per completion, 75s per Gemini attempt, 100s total
   Gemini fallback), and the final message reports the actual cooldown.
 - Prompt caching benefits from the stable persona/action prefix first, with
-  dynamic memory and summaries appended after it. Groq's cached-token count is
-  recorded in local telemetry (content-free), so cache hits are measurable.
+  dynamic memory and summaries appended after it. The client records Groq's
+  cached-token detail when the API returns it; current free-tier responses omit
+  that field, so cache benefit is judged by repeated-prompt latency (one local
+  sample: 1,309 ms → 389 ms on an identical 2,805-token prompt).
+- Device-action and memory-extraction turns send `reasoning_effort: "low"` to
+  gpt-oss models (qwen is excluded; chat keeps the provider default). One local
+  sample cut action latency 803 → 475 ms and completion tokens 56 → 30 with
+  the same correct `ACTION:` output.
 - Gemini fallback receives only the tool subset routed for the request and
   caches model clients per model, key, intent, and tool set (replacing entries
   when dynamic instructions change, rather than leaking one model per turn).
@@ -94,8 +100,8 @@ Pocket separates conversation from device control:
   fallback, and tool success only — never message or screen content. Groq usage
   and Gemini `usageMetadata` are used when reported, with local estimates as a
   fallback. Debug builds log the aggregate summary under the `PocketAI` logcat
-  tag, so cache hits (`cached` vs `prompt`) and first-token latency can be
-  verified on a device without exposing prompts.
+  tag, so token usage, first-token latency, and cache fields (when the provider
+  returns them) can be checked on a device without exposing prompts.
 
 Action and tool paths remain non-streaming so tool results and confirmations
 can be validated before anything is shown as completed. Streaming is limited to

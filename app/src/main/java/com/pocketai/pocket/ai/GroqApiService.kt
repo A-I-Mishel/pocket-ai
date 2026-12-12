@@ -28,6 +28,8 @@ data class GroqRequest(
     val stream: Boolean = false,
     @SerializedName("stream_options")
     val streamOptions: GroqStreamOptions? = null,
+    @SerializedName("reasoning_effort")
+    val reasoningEffort: String? = null,
 )
 
 data class GroqStreamOptions(

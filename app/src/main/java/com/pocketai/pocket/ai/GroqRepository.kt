@@ -54,6 +54,15 @@ class GroqRepository(private val apiKey: String) {
             LIGHTWEIGHT_TEXT_MODEL,
             LAST_RESORT_TEXT_MODEL,
         )
+
+        /**
+         * gpt-oss exposes a reasoning budget. Device actions and memory
+         * extraction are short, structured turns; "low" keeps ACTION output
+         * correct while cutting latency and completion tokens. Chat keeps the
+         * provider default for answer quality; qwen rejects this parameter.
+         */
+        internal fun reasoningEffortFor(intent: AiIntent, model: String): String? =
+            if (intent != AiIntent.CHAT && model.startsWith("openai/gpt-oss")) "low" else null
         private const val BASE_URL = "https://api.groq.com/openai/"
         private const val MAX_RETRIES = 3
 
@@ -119,6 +128,7 @@ class GroqRepository(private val apiKey: String) {
         systemPrompt: String,
         profile: GenerationProfile,
         model: String = DEFAULT_TEXT_MODEL,
+        reasoningEffort: String? = null,
     ): GroqCompletion {
         val allMessages = mutableListOf(GroqMessage(role = "system", content = systemPrompt))
         allMessages.addAll(messages)
@@ -129,6 +139,7 @@ class GroqRepository(private val apiKey: String) {
             topP = profile.topP,
             maxTokens = profile.maxTokens,
             stream = false,
+            reasoningEffort = reasoningEffort,
         )
 
         var attempt = 0
@@ -176,6 +187,7 @@ class GroqRepository(private val apiKey: String) {
         systemPrompt: String,
         profile: GenerationProfile,
         model: String = DEFAULT_TEXT_MODEL,
+        reasoningEffort: String? = null,
         onToken: suspend (String) -> Unit,
     ): GroqCompletion {
         val allMessages = mutableListOf(GroqMessage(role = "system", content = systemPrompt))
@@ -188,6 +200,7 @@ class GroqRepository(private val apiKey: String) {
             maxTokens = profile.maxTokens,
             stream = true,
             streamOptions = GroqStreamOptions(includeUsage = true),
+            reasoningEffort = reasoningEffort,
         )
         val json = gson.toJson(request)
         val httpRequest = Request.Builder()

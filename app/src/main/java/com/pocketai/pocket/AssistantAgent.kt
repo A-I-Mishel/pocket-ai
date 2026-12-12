@@ -421,6 +421,7 @@ class AssistantAgent(
                                 systemPrompt = systemInstruction,
                                 profile = profile,
                                 model = model,
+                                reasoningEffort = GroqRepository.reasoningEffortFor(intent, model),
                             ) { token ->
                                 emittedToken = true
                                 if (firstTokenAtNanos == null) firstTokenAtNanos = System.nanoTime()
@@ -453,6 +454,7 @@ class AssistantAgent(
                                 systemPrompt = systemInstruction,
                                 profile = profile,
                                 model = model,
+                                reasoningEffort = GroqRepository.reasoningEffortFor(intent, model),
                             )
                         }
                         AiProviderHealth.markSuccess("groq", model)
