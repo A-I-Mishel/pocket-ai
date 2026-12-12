@@ -12,23 +12,30 @@ data class GenerationProfile(
 
 object IntentRouter {
     private val actionPhrases = listOf(
-        "open ", "launch ", "click", "tap", "type ", "scroll", "call ", "text ",
-        "sms", "alarm", "reminder", "calendar", "screenshot", "wifi", "bluetooth",
+        "open", "launch", "click", "tap", "scroll", "call", "text", "sms", "alarm",
+        "reminder", "remind", "calendar", "screenshot", "wifi", "wi fi", "bluetooth",
         "flashlight", "brightness", "volume", "battery saver", "do not disturb",
-        "dnd", "go home", "go back", "search the web", "google ", "copy ", "paste",
-        "vault", "password", "credential", "api key", "on the screen", "on this screen",
-        "read this", "fill ", "turn on", "turn off", "set ", "play ", "pause",
-        "resume", "next track", "previous track", "media",
+        "dnd", "go home", "go back", "search the web", "google", "copy", "paste",
+        "vault", "password", "credential", "credentials", "api key", "on the screen",
+        "on this screen", "read this", "fill", "turn on", "turn off", "set", "play",
+        "pause", "resume", "next track", "previous track", "media", "notification",
+        "notifications", "recent apps", "torch",
     )
+    private val typeContexts = listOf("field", "screen", "into", "message", "notes", "textbox", "input")
 
     fun classify(originalPrompt: String, hasImage: Boolean = false, isInternalTask: Boolean = false): AiIntent {
         if (isInternalTask) return AiIntent.INTERNAL
-        val prompt = originalPrompt.lowercase()
-        if (actionPhrases.any { prompt.contains(it) }) return AiIntent.DEVICE_ACTION
-        // An attached image is normally a question about the image unless the
-        // user also asked Pocket to act on the device.
-        return if (hasImage) AiIntent.CHAT else AiIntent.CHAT
+        val normalized = normalized(originalPrompt)
+        val padded = " $normalized "
+        val phraseHit = actionPhrases.any { " $it " in padded }
+        // Bare "type" is ambiguous ("what type of music..."); require a
+        // typing target/context before treating it as a device action.
+        val typeHit = " type " in padded && typeContexts.any { " $it " in padded }
+        return if (phraseHit || typeHit) AiIntent.DEVICE_ACTION else AiIntent.CHAT
     }
+
+    private fun normalized(text: String): String =
+        text.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim().replace(Regex(" +"), " ")
 }
 
 object ToolRouter {
@@ -53,19 +60,20 @@ object ToolRouter {
      */
     fun toolsFor(prompt: String, intent: AiIntent): Set<String> {
         if (intent != AiIntent.DEVICE_ACTION) return emptySet()
-        val text = prompt.lowercase()
+        val padded = " " + prompt.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim().replace(Regex(" +"), " ") + " "
+        fun has(term: String) = " $term " in padded
         val tools = mutableSetOf<String>()
 
-        if (listOf("click", "tap", "type", "screen", "scroll", "screenshot", "read", "fill", "button", "field").any { it in text }) {
+        if (listOf("click", "tap", "type", "screen", "scroll", "screenshot", "read", "fill", "button", "field").any { has(it) }) {
             tools += screenTools
         }
-        if (listOf("open", "launch", "url", "link", "website", "web", "search", "google", "notification").any { it in text }) {
+        if (listOf("open", "launch", "url", "link", "website", "web", "search", "google", "notification", "notifications").any { has(it) }) {
             tools += appTools
         }
-        if (listOf("call", "text ", "sms", "copy", "paste", "calendar", "event", "remind", "alarm", "vault", "password").any { it in text }) {
+        if (listOf("call", "text", "sms", "copy", "paste", "calendar", "event", "remind", "alarm", "vault", "password").any { has(it) }) {
             tools += communicationTools
         }
-        if (listOf("wifi", "wi-fi", "bluetooth", "flashlight", "torch", "volume", "brightness", "dnd", "do not disturb", "battery saver", "music", "media", "play", "pause").any { it in text }) {
+        if (listOf("wifi", "wi fi", "bluetooth", "flashlight", "torch", "volume", "brightness", "dnd", "do not disturb", "battery saver", "music", "media", "play", "pause").any { has(it) }) {
             tools += deviceTools
         }
 

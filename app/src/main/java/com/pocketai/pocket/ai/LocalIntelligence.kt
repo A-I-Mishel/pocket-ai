@@ -4,6 +4,12 @@ import java.util.regex.Pattern
 
 class LocalIntelligence {
     private val patterns = listOf(
+        // URLs first: otherwise "open https://..." is captured as an app name.
+        Pattern.compile("(?i)^(open )?(www\\.|https?://)(.+)$") to { m: List<String> ->
+            val url = if (m[2].startsWith("www")) "https://${m[2]}${m[3]}" else "${m[2]}${m[3]}"
+            "ACTION: OPEN_URL $url"
+        },
+
         // App Opening
         Pattern.compile("(?i)^(open|launch) (.+)$") to { m: List<String> -> "ACTION: OPEN_APP ${m[2]}" },
         
@@ -58,10 +64,7 @@ class LocalIntelligence {
 
         // Web & Search
         Pattern.compile("(?i)^(search (the web for )?|google )(.+)$") to { m: List<String> -> "ACTION: SEARCH_WEB ${m[3]}" },
-        Pattern.compile("(?i)^(open )?(www\\.|https?://)(.+)$") to { m: List<String> -> 
-            val url = if (m[2].startsWith("www")) "https://${m[2]}${m[3]}" else "${m[2]}${m[3]}"
-            "ACTION: OPEN_URL $url"
-        },
+        
         
         // Navigation & UI
         Pattern.compile("(?i)^(go )?home$") to { _ -> "ACTION: GO_HOME" },
@@ -70,9 +73,11 @@ class LocalIntelligence {
         Pattern.compile("(?i)^(take a )?screenshot$") to { _ -> "ACTION: SCREENSHOT" },
         Pattern.compile("(?i)^(show |open )(notifications|control panel|shade)$") to { _ -> "ACTION: GET_NOTIFICATIONS" },
         
-        // Vault Management
-        Pattern.compile("(?i)^(store|save|keep) (.+) (as|labeled|called|to) (.+)$") to { _ -> "ACTION: VAULT_TRIGGER" },
-        Pattern.compile("(?i)^(get|show|retrieve|unlock|find)( my)? (.+)$") to { _ -> "ACTION: VAULT_TRIGGER" },
+        // Vault Management: only trigger on clearly vault-related objects, so
+        // ordinary requests like "show me a poem" stay in normal chat.
+        Pattern.compile("(?i)^(store|save|keep) (.+?(password|secret|credential|credentials|api key|card).*) (as|labeled|called|to) (.+)$") to { _ -> "ACTION: VAULT_TRIGGER" },
+        Pattern.compile("(?i)^(store|save|keep) (.+) (as|labeled|called) (.+)$") to { _ -> "ACTION: VAULT_TRIGGER" },
+        Pattern.compile("(?i)^(get|show|retrieve|unlock|find)( my)? .*(vault|password|secret|credential|credentials|api key|card).*$") to { _ -> "ACTION: VAULT_TRIGGER" },
         Pattern.compile("(?i)^(list|show)( all)?( my)? (secrets|vault|entries)$") to { _ -> "ACTION: VAULT_TRIGGER" },
         Pattern.compile("(?i)^delete (.+) (from vault|from secrets)$") to { _ -> "ACTION: VAULT_TRIGGER" },
         Pattern.compile("(?i)^vault$") to { _ -> "ACTION: VAULT_TRIGGER" },

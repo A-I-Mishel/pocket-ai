@@ -49,6 +49,7 @@ jobs:
           path: |
             app/build/reports/lint-results-debug.html
             app/build/reports/tests/
+            app/build/reports/ai-eval/
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/bundle/release/*.aab
 

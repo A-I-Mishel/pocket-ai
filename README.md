@@ -77,6 +77,17 @@ Pocket separates conversation from device control:
 Action and vision paths remain non-streaming so tool results and confirmations
 can be validated before anything is shown as completed.
 
+### AI routing evaluation
+
+`app/src/test/resources/ai_eval_cases.json` is the v1 golden dataset (55
+routing cases + 12 confirmation-policy cases). `AiEvalHarnessTest` scores
+intent classification, tool-subset routing, local command matching, prompt
+mode/caps, and confirmation policy, enforces thresholds in CI, and writes
+`build/reports/ai-eval/ai-eval-report.{json,md}`. Current v1 result: **1.000**
+on every metric. This evaluates the deterministic routing layer only; live
+Groq/Gemini answer quality still needs a separate secret-aware evaluation
+with real API keys.
+
 ## Privacy and security
 
 - Accessibility and "display over other apps" are optional; chat works
