@@ -29,6 +29,7 @@ import com.google.ai.client.generativeai.type.generationConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
@@ -391,6 +392,7 @@ class AssistantAgent(
         turnHistory.add(com.pocketai.pocket.ai.GroqMessage("user", contextPlan.currentPrompt))
 
         var sawRateLimit = false
+        var interruptedAfterTokens = false
         if (finalUri == null) {
             val groqModels = groqModelLadder(intent)
             val primaryGroqModel = groqModels.first()
@@ -584,6 +586,15 @@ class AssistantAgent(
                     continue
                 }
                 val attemptStartedAtNanos = System.nanoTime()
+                var emittedToken = false
+                var firstTokenAtNanos: Long? = null
+                val streamedCallback: (suspend (String) -> Unit)? = onToken?.let { callback ->
+                    { token ->
+                        if (firstTokenAtNanos == null) firstTokenAtNanos = System.nanoTime()
+                        emittedToken = true
+                        callback(token)
+                    }
+                }
                 try {
                     val apiKey = geminiApiKeys[keyIndex]
                     android.util.Log.d("AssistantAgent", "Attempting $modelName with key index $keyIndex")
@@ -601,6 +612,7 @@ class AssistantAgent(
                             intent = intent,
                             profile = profile,
                             query = originalPrompt,
+                            onToken = streamedCallback,
                         )
                     }
                     AiProviderHealth.markSuccess("gemini", modelName, keyIndex)
@@ -611,6 +623,7 @@ class AssistantAgent(
                             intent = intent,
                             success = true,
                             fallback = true,
+                            firstTokenMs = firstTokenAtNanos?.let { (it - attemptStartedAtNanos) / 1_000_000 },
                             totalMs = (System.nanoTime() - attemptStartedAtNanos) / 1_000_000,
                             promptTokens = AiTelemetry.estimateTokens(systemInstruction) +
                                 turnHistory.sumOf { AiTelemetry.estimateTokens(it.content?.toString().orEmpty()) },
@@ -638,6 +651,10 @@ class AssistantAgent(
                         )
                     )
                     android.util.Log.w("AssistantAgent", "Gemini model $modelName key $keyIndex timed out")
+                    if (emittedToken) {
+                        interruptedAfterTokens = true
+                        break@geminiModels
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -676,6 +693,13 @@ class AssistantAgent(
                         "AssistantAgent",
                         "Gemini model $modelName with key index $keyIndex failed (${e.javaClass.simpleName})"
                     )
+                    // Partial text is already visible in the chat placeholder;
+                    // replaying the turn on another key or model would duplicate
+                    // it. Stop and report the interruption instead.
+                    if (emittedToken) {
+                        interruptedAfterTokens = true
+                        break@geminiModels
+                    }
                     // Unknown model: no point trying more keys for this model.
                     if (AiProviderErrors.isModelNotFound(e)) {
                         break
@@ -684,6 +708,9 @@ class AssistantAgent(
             }
         }
 
+        if (interruptedAfterTokens) {
+            return "The AI response was interrupted. Please try again."
+        }
         val waitMs = AiProviderHealth.shortestRemainingMs()
         val waitText = when {
             waitMs <= 0L -> "a moment"
@@ -713,6 +740,7 @@ class AssistantAgent(
         intent: AiIntent,
         profile: GenerationProfile,
         query: String,
+        onToken: (suspend (String) -> Unit)? = null,
     ): String {
         val model = geminiModel(modelName, apiKey, keyIndex, systemInstruction, intent, profile, query)
         
@@ -730,6 +758,22 @@ class AssistantAgent(
         val userContent = content {
             attachmentBitmap?.let { image(it) }
             text(lastUserMsg.content as String)
+        }
+
+        // Free-tier fallback should feel as responsive as Groq. The SDK emits
+        // incremental chunks and commits chat history only when the flow
+        // completes. Tools are exposed only for DEVICE_ACTION turns, so a CHAT
+        // stream cannot produce a function call that needs the loop below.
+        if (onToken != null && intent == AiIntent.CHAT) {
+            val streamed = StringBuilder()
+            chat.sendMessageStream(userContent).collect { chunk ->
+                val token = chunk.text
+                if (!token.isNullOrEmpty()) {
+                    streamed.append(token)
+                    onToken(token)
+                }
+            }
+            return streamed.toString().ifBlank { "I've processed your request." }
         }
 
         var response = chat.sendMessage(userContent)

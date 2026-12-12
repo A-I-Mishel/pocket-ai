@@ -388,31 +388,30 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
                 val enrichedCommand = contextHeader + "\n" + (if (screenText.isNotBlank()) screenText + command else command)
 
-                val onToken: (suspend (String) -> Unit)? = if (imageUri == null) {
-                    { token ->
-                        withContext(Dispatchers.Main) {
-                            val timestamp = streamingPlaceholderTimestamp
-                                ?: System.currentTimeMillis().also { streamingPlaceholderTimestamp = it }
-                            val index = messages.indexOfFirst {
-                                it.timestamp == timestamp && it.isEphemeral && !it.isUser
-                            }
-                            if (index >= 0) {
-                                val current = messages[index]
-                                messages[index] = current.copy(text = current.text + token)
-                            } else {
-                                messages.add(
-                                    Message(
-                                        text = token,
-                                        isUser = false,
-                                        timestamp = timestamp,
-                                        isEphemeral = true,
-                                    )
+                // Vision turns stream too: Gemini is the only provider that can
+                // read attachments, and token-by-token output keeps the same
+                // responsive feel as text chat.
+                val onToken: (suspend (String) -> Unit) = { token ->
+                    withContext(Dispatchers.Main) {
+                        val timestamp = streamingPlaceholderTimestamp
+                            ?: System.currentTimeMillis().also { streamingPlaceholderTimestamp = it }
+                        val index = messages.indexOfFirst {
+                            it.timestamp == timestamp && it.isEphemeral && !it.isUser
+                        }
+                        if (index >= 0) {
+                            val current = messages[index]
+                            messages[index] = current.copy(text = current.text + token)
+                        } else {
+                            messages.add(
+                                Message(
+                                    text = token,
+                                    isUser = false,
+                                    timestamp = timestamp,
+                                    isEphemeral = true,
                                 )
-                            }
+                            )
                         }
                     }
-                } else {
-                    null
                 }
 
                 val rawResponse = assistantAgent.processUserCommand(

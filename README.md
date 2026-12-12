@@ -61,8 +61,9 @@ unit tests, connected tests, and the release bundle on every push.
 
 Pocket separates conversation from device control:
 
-- **Chat turns** use the persona prompt, stream tokens from Groq as they
-  arrive, and are instructed not to emit device actions.
+- **Chat turns** use the persona prompt, stream tokens as they arrive (Groq
+  primary, Gemini fallback including vision), and are instructed not to emit
+  device actions.
 - **Device-action turns** use the shorter `assets/action_prompt.txt`, lower
   temperature (0.20), a 512-token output cap, and at most four agent steps.
 - Internal memory extraction uses temperature 0.10 and a 384-token cap.
@@ -93,8 +94,10 @@ Pocket separates conversation from device control:
   estimates, fallback, and tool success only — never message or screen
   content.
 
-Action and vision paths remain non-streaming so tool results and confirmations
-can be validated before anything is shown as completed.
+Action and tool paths remain non-streaming so tool results and confirmations
+can be validated before anything is shown as completed. Streaming is limited to
+conversation turns, which never expose device tools; a Gemini stream that
+breaks after text is visible stops rather than replaying the turn.
 
 ### AI routing evaluation
 
